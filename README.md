@@ -1,50 +1,45 @@
-# Notch Nook
+# notch nook 🌙
 
-A cozy drawer that drops down from your Mac's camera notch.
+a little side project: a drawer that slides out of the mac notch.
 
-**v0.1: now playing.** Hover over the notch and a drawer slides down with the current
-Spotify track: album art, title, artist, a progress bar, and previous / play-pause / next.
-Move the pointer away or swipe up on the trackpad to close it. The drawer picks up a soft
-glow from the album art's colour.
+so far it just shows what's playing on spotify. hover over the notch and you get the album
+art, song, artist, a progress bar, and play/pause/skip. move the mouse away or swipe up to
+close it.
 
-On Macs without a notch, a small black pill at the top centre of the screen stands in for it.
+on macs without a notch it shows a small black pill at the top of the screen instead.
 
-## Run it
+it's early and probably a bit buggy, so heads up.
 
-Needs macOS 14+, the Swift toolchain (Xcode Command Line Tools are enough) and the Spotify
-desktop app.
+## trying it out
+
+you'll need macOS 14 or newer, the spotify app, and swift (the xcode command line tools
+should be enough).
 
 ```sh
 scripts/build-app.sh --run
 ```
 
-The first time the drawer talks to Spotify, macOS asks whether Notch Nook may control
-Spotify. Click **OK**. If you clicked "Don't Allow", the drawer shows a button that opens
-System Settings → Privacy & Security → Automation.
+the first time, macOS asks whether notch nook can control spotify. it needs that to work.
+if you said no, the drawer has a button that opens the settings page.
 
-To quit, use the ♪ icon in the menu bar.
+to quit, click the ♪ in the menu bar.
 
-## Develop
+## the code
 
 ```sh
-swift build     # compile
-swift test      # unit tests (Swift Testing)
+swift build   # build
+swift test    # tests
 ```
 
-| Path | What it is |
-| --- | --- |
-| `Sources/NotchNookCore/` | Pure logic with tests: notch geometry, playback position maths, swipe detection |
-| `Sources/NotchNook/NotchController.swift` | The panel over the menu bar, hover open/close, swipe to close |
-| `Sources/NotchNook/NotchView.swift` | SwiftUI drawer and now-playing card |
-| `Sources/NotchNook/SpotifyPlayer.swift` | Spotify over AppleScript, artwork and accent colour |
-| `scripts/build-app.sh` | Builds `build/NotchNook.app` |
-| `desktop-draft/` | Earlier, uncompiled draft (painted scene, sprite, moods, weather, notes); not built, kept for reference |
+- `Sources/NotchNook/`: the app (the drawer and the spotify part)
+- `Sources/NotchNookCore/`: small helper logic, with tests
+- `desktop-draft/`: an older rough draft with ideas for later (not built)
 
-## Roadmap
+## things i'd like to add
 
-- [x] Now playing drawer (Spotify)
-- [ ] Hand-painted weather scene behind the card
-- [ ] Little companion creature that bobs to the music and sleeps when it stops
-- [ ] Mood buttons that queue a playlist and change the scene
-- [ ] Focus timer that grows a plant
-- [ ] Daily note card
+- [x] now playing
+- [ ] a painted sky that follows the weather ☁️
+- [ ] a tiny creature that bobs to the music and naps when it stops
+- [ ] mood buttons that start a playlist
+- [ ] a focus timer that grows a plant 🌱
+- [ ] a daily note
