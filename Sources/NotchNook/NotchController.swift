@@ -10,9 +10,9 @@ final class DrawerModel: ObservableObject {
     /// True on Macs with a real camera notch. Without one we draw a small pill instead.
     @Published var hasHardwareNotch = false
 
-    static let openWidth: CGFloat = 460
+    static let openWidth: CGFloat = 680
     /// Height of the drawer below the notch.
-    static let contentHeight: CGFloat = 112
+    static let contentHeight: CGFloat = 236
 }
 
 /// Borderless panel that sits over the menu bar and never activates the app.
@@ -52,6 +52,8 @@ final class NotchPanel: NSPanel {
 final class NotchController {
     let drawer = DrawerModel()
     let player = SpotifyPlayer()
+    let weather = WeatherService()
+    lazy var nook = NookModel(player: player, weather: weather)
 
     private let panel = NotchPanel()
     private var notchRect: CGRect = .zero
@@ -62,12 +64,14 @@ final class NotchController {
     private var suppressUntilExit = false
 
     func start() {
-        let root = NotchView(drawer: drawer, player: player)
+        let root = NotchView(drawer: drawer, player: player, nook: nook)
         panel.contentView = NSHostingView(rootView: root)
+        nook.onNoteEditingEnded = { [weak self] in self?.releaseKeyboard() }
         reposition()
         panel.orderFrontRegardless()
         installMonitors()
         player.start()
+        weather.start()
     }
 
     /// Recompute the notch and move the panel. Call when screens change.
@@ -125,7 +129,8 @@ final class NotchController {
             if !drawer.isOpen && !suppressUntilExit { setOpen(true) }
         } else {
             if !notchRect.insetBy(dx: -10, dy: -6).contains(p) { suppressUntilExit = false }
-            if drawer.isOpen && closeTimer == nil {
+            // Stay open while typing a note, even if the pointer wanders off.
+            if drawer.isOpen && closeTimer == nil && !nook.isEditingNote {
                 closeTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated {
                         self?.closeTimer = nil
@@ -156,6 +161,21 @@ final class NotchController {
             drawer.isOpen = open
         }
         panel.ignoresMouseEvents = !open
-        if open { player.refreshNow() }
+        if open {
+            player.refreshNow()
+            weather.refreshIfStale()
+            nook.refreshDay()
+        } else {
+            nook.commitNote()
+            releaseKeyboard()
+        }
+    }
+
+    /// The note field makes the panel key so you can type. Hand the keyboard back to
+    /// whatever app you were in: ordering the panel out passes key focus on.
+    private func releaseKeyboard() {
+        guard panel.isKeyWindow else { return }
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
     }
 }

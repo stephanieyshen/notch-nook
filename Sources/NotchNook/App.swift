@@ -38,8 +38,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Notch Nook")
         let menu = NSMenu()
+        for (title, action) in [
+            ("Edit Moods & Settings…", #selector(editSettings)),
+            ("Reload Settings", #selector(reloadSettings)),
+            ("Refresh Weather", #selector(refreshWeather)),
+        ] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Notch Nook", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
     }
+
+    /// Opens config.json (moods, playlists, fallback location, focus length) in the default editor.
+    @objc private func editSettings() { controller?.nook.openConfig() }
+    @objc private func reloadSettings() { controller?.nook.reloadConfig() }
+    @objc private func refreshWeather() { controller?.weather.refresh() }
 }

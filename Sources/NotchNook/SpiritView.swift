@@ -1,12 +1,11 @@
 import SwiftUI
+import NotchNookCore
 
-enum SpriteMood: Equatable {
-    case dancing, idle, sleeping, happy
-}
-
-/// Pip: a little round seed-sprite with a sprout on its head. Original character.
-struct SpriteView: View {
-    var mood: SpriteMood
+/// Pip: a little round seed-spirit with a sprout on its head, who lives under the camphor
+/// tree. Original character. Bobs to the music, naps when it stops, hops when poked.
+struct SpiritView: View {
+    /// Read every frame, so naps begin on time without anything else redrawing.
+    let mood: (Date) -> CreatureMood
     var scale: CGFloat = 1
 
     static let baseSize = CGSize(width: 56, height: 60)
@@ -15,15 +14,15 @@ struct SpriteView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             Canvas { ctx, size in
                 ctx.scaleBy(x: size.width / Self.baseSize.width, y: size.height / Self.baseSize.height)
-                SpritePainter(mood: mood, t: timeline.date.timeIntervalSinceReferenceDate).paint(&ctx)
+                SpiritPainter(mood: mood(timeline.date), t: timeline.date.timeIntervalSinceReferenceDate).paint(&ctx)
             }
         }
         .frame(width: Self.baseSize.width * scale, height: Self.baseSize.height * scale)
     }
 }
 
-private struct SpritePainter {
-    let mood: SpriteMood
+private struct SpiritPainter {
+    let mood: CreatureMood
     let t: Double
 
     let ink = RGB(0x4F3A2B)
@@ -31,11 +30,10 @@ private struct SpritePainter {
     let shade = RGB(0xE6CFA8)
 
     func paint(_ ctx: inout GraphicsContext) {
-        // motion
         var bob = 0.0, squash = 0.0, sway = sin(t * 1.3) * 2, lift = 0.0
         switch mood {
         case .dancing:
-            let beat = abs(sin(t * .pi * 1.6))      // ~96 bpm
+            let beat = abs(sin(t * .pi * 1.6))      // about 96 bpm
             bob = beat * 5
             squash = (1 - beat) * 0.09
             sway = sin(t * .pi * 1.6) * 5
@@ -76,12 +74,22 @@ private struct SpritePainter {
         leaf(&ctx, at: tip, angle: 0.4 + sway * 0.03, flip: false)
         leaf(&ctx, at: tip, angle: -0.4 + sway * 0.03, flip: true)
 
-        // body
+        // soft, slightly fuzzy body
         let body = CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2)
-        ctx.fill(Path(ellipseIn: body), with: .radialGradient(Gradient(colors: [cream.c(), cream.c(), shade.c()]),
-                                                              center: CGPoint(x: cx - 5, y: cy - 6),
-                                                              startRadius: 0, endRadius: rx * 1.25))
+        let fill = GraphicsContext.Shading.radialGradient(
+            Gradient(colors: [cream.c(), cream.c(), shade.c()]),
+            center: CGPoint(x: cx - 5, y: cy - 6), startRadius: 0, endRadius: rx * 1.25
+        )
+        ctx.fill(Path(ellipseIn: body), with: fill)
         ctx.stroke(Path(ellipseIn: body), with: .color(ink.c(0.85)), lineWidth: 1.4)
+        for i in 0..<14 {
+            let a = Double(i) / 14 * .pi * 2 + 0.2
+            let px = cx + cos(a) * rx, py = cy + sin(a) * ry
+            var tuft = Path()
+            tuft.move(to: CGPoint(x: px, y: py))
+            tuft.addLine(to: CGPoint(x: px + cos(a) * 1.6, y: py + sin(a) * 1.6))
+            ctx.stroke(tuft, with: .color(ink.c(0.45)), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+        }
         // painterly highlight
         ctx.fill(Path(ellipseIn: CGRect(x: cx - rx * 0.6, y: cy - ry * 0.75, width: rx * 0.55, height: ry * 0.35)),
                  with: .color(.white.opacity(0.55)))
@@ -107,7 +115,15 @@ private struct SpritePainter {
                 let text = Text(i == 0 ? "♪" : "♫").font(.system(size: 9 + p * 3, weight: .bold)).foregroundColor(ink.c(0.85 * (1 - p)))
                 ctx.draw(text, at: CGPoint(x: cx + 18 + sin(p * 6) * 3 - Double(i) * 36, y: cy - 6 - p * 20))
             }
-        default: break
+        case .happy:
+            for i in 0..<3 {
+                let p = (t * 0.8 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                let a = Double(i) * 2.1
+                let x = cx + cos(a) * (14 + p * 8), y = cy - 12 - p * 10
+                ctx.fill(Path(ellipseIn: CGRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3)),
+                         with: .color(RGB(0xFFD36B).c(1 - p)))
+            }
+        case .idle: break
         }
     }
 
@@ -161,16 +177,14 @@ private struct SpritePainter {
     }
 
     private func mouth(_ ctx: inout GraphicsContext, cx: Double, y: Double, open: Bool) {
+        var m = Path()
+        m.move(to: CGPoint(x: cx - 2.5, y: y))
         if open {
-            var m = Path()
-            m.move(to: CGPoint(x: cx - 2.5, y: y))
             m.addQuadCurve(to: CGPoint(x: cx + 2.5, y: y), control: CGPoint(x: cx, y: y + 4.5))
             m.closeSubpath()
             ctx.fill(m, with: .color(RGB(0x9C4A3E).c()))
             ctx.stroke(m, with: .color(ink.c()), lineWidth: 1)
         } else {
-            var m = Path()
-            m.move(to: CGPoint(x: cx - 2.5, y: y))
             m.addQuadCurve(to: CGPoint(x: cx + 2.5, y: y), control: CGPoint(x: cx, y: y + 2.5))
             ctx.stroke(m, with: .color(ink.c()), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
         }

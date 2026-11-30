@@ -2,9 +2,20 @@
 
 a little side project: a drawer that slides out of the mac notch.
 
-so far it just shows what's playing on spotify. hover over the notch and you get the album
-art, song, artist, a progress bar, and play/pause/skip. move the mouse away or swipe up to
-close it.
+hover over the notch and a little painted countryside drops down: rolling hills, rice
+paddies, a farmhouse, and one enormous old camphor tree, with a sky that follows your real
+weather (rain, snow, fog, sunsets, stars and fireflies at night). on top of it:
+
+- **now playing**: album art, song, artist, progress, play/pause/skip for spotify
+- **pip**, a tiny seed-spirit who lives under the tree. bobs to the music, naps when it
+  stops, and hops if you tap it
+- **mood buttons** that start a playlist and repaint the scene (tap again for the real weather)
+- **a focus timer**: tap the clay pot to plant a seed. it grows while you work and blooms
+  when time's up. today's blooms show as little ✿
+- **a daily note**: a gentle line for the day, or click the pencil and write your own
+  (return saves, esc cancels)
+
+move the mouse away or swipe up to close it.
 
 on macs without a notch it shows a small black pill at the top of the screen instead.
 
@@ -20,26 +31,29 @@ scripts/build-app.sh --run
 ```
 
 the first time, macOS asks whether notch nook can control spotify. it needs that to work.
-if you said no, the drawer has a button that opens the settings page.
+if you said no, the drawer has a button that opens the settings page. it also asks for your
+location, just to fetch local weather from [open-meteo](https://open-meteo.com) (free, no
+account). if you say no it uses the fallback location in the settings file.
 
-to quit, click the ♪ in the menu bar.
+the ♪ in the menu bar has **edit moods & settings…** (opens a json file: playlists, mood
+colours, fallback location, focus length, how long until pip naps), **reload settings**,
+and quit.
 
 ## the code
 
 ```sh
-swift build   # build
-swift test    # tests
+swift build          # build
+scripts/test.sh      # tests (plain `swift test` can't find the testing plugin with only the CLT)
 ```
 
-- `Sources/NotchNook/`: the app (the drawer and the spotify part)
+- `Sources/NotchNook/`: the app (the drawer, painting, pip, spotify, weather)
 - `Sources/NotchNookCore/`: small helper logic, with tests
-- `desktop-draft/`: an older rough draft with ideas for later (not built)
 
 ## things i'd like to add
 
 - [x] now playing
-- [ ] a painted sky that follows the weather ☁️
-- [ ] a tiny creature that bobs to the music and naps when it stops
-- [ ] mood buttons that start a playlist
-- [ ] a focus timer that grows a plant 🌱
-- [ ] a daily note
+- [x] a painted sky that follows the weather ☁️
+- [x] a tiny creature that bobs to the music and naps when it stops
+- [x] mood buttons that start a playlist
+- [x] a focus timer that grows a plant 🌱
+- [x] a daily note
