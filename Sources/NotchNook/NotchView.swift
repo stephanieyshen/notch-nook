@@ -2,11 +2,11 @@ import SwiftUI
 import NotchNookCore
 
 /// Black shape that grows out of the notch. Closed, it matches the notch (invisible on
-/// a notched Mac); open, it's the drawer with the painted nook inside.
+/// a notched Mac); open, it's the drawer.
 struct NotchView: View {
     @ObservedObject var drawer: DrawerModel
-    let player: SpotifyPlayer
-    let nook: NookModel
+    @ObservedObject var player: SpotifyPlayer
+    let pet: Pet
 
     private let flare: CGFloat = 8   // little outward curve where the shape meets the menu bar
 
@@ -17,16 +17,17 @@ struct NotchView: View {
 
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                DrawerShape(flare: flare, bottomRadius: open ? 26 : 10)
+                DrawerShape(flare: flare, bottomRadius: open ? 24 : 10)
                     .fill(Color.black)
+                    .overlay(dreamy.clipShape(DrawerShape(flare: flare, bottomRadius: open ? 24 : 10)))
                     // On Macs without a notch, keep the closed pill subtle.
                     .opacity(open || drawer.hasHardwareNotch ? 1 : 0.85)
-                    .shadow(color: .black.opacity(open ? 0.4 : 0), radius: 12, y: 6)
 
                 if open {
-                    NookDrawer(nook: nook, player: player, weather: nook.weather, notchSize: drawer.notchSize)
-                        .padding(.horizontal, flare + 10)
-                        .padding(.bottom, 10)
+                    NowPlayingCard(player: player, pet: pet)
+                        .padding(.top, drawer.notchSize.height + 4)
+                        .padding(.horizontal, flare + 18)
+                        .padding(.bottom, 14)
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 }
             }
@@ -34,6 +35,20 @@ struct NotchView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Soft washes of the album's colour and a warm haze, with drifting motes of light.
+    @ViewBuilder private var dreamy: some View {
+        if drawer.isOpen {
+            let accent = player.accent.map { Color(nsColor: $0) } ?? Color(red: 1, green: 0.85, blue: 0.65)
+            ZStack {
+                RadialGradient(colors: [accent.opacity(0.4), .clear], center: .bottomLeading, startRadius: 10, endRadius: 340)
+                RadialGradient(colors: [Color(red: 1, green: 0.88, blue: 0.7).opacity(0.12), .clear],
+                               center: UnitPoint(x: 0.8, y: 1.1), startRadius: 0, endRadius: 220)
+                DreamyBackdrop(tint: accent.opacity(0.9))
+            }
+            .animation(.easeInOut(duration: 0.8), value: player.accent)
+        }
     }
 }
 
@@ -63,158 +78,65 @@ struct DrawerShape: Shape {
     }
 }
 
-// MARK: - Drawer content
-
-/// Header beside the notch (date, weather), then the painted window.
-struct NookDrawer: View {
-    @ObservedObject var nook: NookModel
+struct NowPlayingCard: View {
     @ObservedObject var player: SpotifyPlayer
-    @ObservedObject var weather: WeatherService
-    let notchSize: CGSize
+    let pet: Pet
 
     var body: some View {
-        VStack(spacing: 0) {
-            header.frame(height: notchSize.height)
-            GeometryReader { geo in
-                board(size: geo.size)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
-            .padding(.top, 2)
-        }
-    }
-
-    private var header: some View {
-        HStack {
-            Text(Date.now, format: .dateTime.weekday(.wide).month(.abbreviated).day())
-                .font(Fonts.hand(13))
-            Spacer(minLength: notchSize.width + 20)
-            // Only once real weather has arrived; the painting guesses until then.
-            if let temp = weather.temperature, let isDay = weather.isDay {
-                HStack(spacing: 5) {
-                    Image(systemName: weather.condition.symbol(night: !isDay))
-                        .symbolRenderingMode(.multicolor)
-                    Text("\(Int(temp.rounded()))°").font(Fonts.soft(12))
-                    Text(weather.condition.label).font(Fonts.hand(13))
-                }
+        switch player.status {
+        case .notRunning:
+            EmptyState(symbol: "moon.zzz.fill", title: "Spotify is asleep", action: ("Open Spotify", player.openSpotify))
+        case .needsPermission:
+            EmptyState(
+                symbol: "lock.fill",
+                title: "Allow Notch Nook to control Spotify",
+                action: ("Open Settings", player.openAutomationSettings)
+            )
+        case .failed(let message):
+            EmptyState(symbol: "exclamationmark.triangle.fill", title: message, action: nil)
+        case .ready:
+            if let snap = player.snapshot, let track = snap.track {
+                playing(snap, track)
+            } else {
+                EmptyState(symbol: "music.note", title: "Nothing playing", action: nil)
             }
         }
-        .foregroundStyle(.white.opacity(0.85))
-        .padding(.horizontal, 10)
-        .padding(.top, 2)
-    }
-
-    /// The painting, with the cards, Pip, moods and plant pot sitting on it.
-    private func board(size: CGSize) -> some View {
-        let spiritX = SceneLayout.spiritX(width: size.width)
-        let groundY = SceneLayout.groundY(x: spiritX, width: size.width, height: size.height)
-        let spiritScale: CGFloat = 0.9
-        let nook = self.nook
-        return ZStack(alignment: .topLeading) {
-            PaintedScene(state: { nook.sceneState(now: Date()) })
-
-            PaperNowPlaying(player: player)
-                .frame(width: 250, height: 92)
-                .padding(.leading, 12).padding(.top, 12)
-
-            NoteCard(nook: nook)
-                .frame(width: 178, height: 84)
-                .rotationEffect(.degrees(-1.8))
-                .position(x: size.width - 14 - 89, y: 14 + 42)
-
-            SpiritView(mood: { nook.creatureMood(at: $0) }, scale: spiritScale)
-                .contentShape(Rectangle())
-                .onTapGesture { nook.cheer() }
-                .help("Pip")
-                .position(x: spiritX, y: groundY - SpiritView.baseSize.height * spiritScale / 2 + 6 * spiritScale)
-
-            MoodRow(nook: nook)
-                .padding(.leading, 12)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 10)
-
-            FocusPlantView(model: nook)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(.trailing, 14)
-                .padding(.bottom, 8)
-        }
-        .frame(width: size.width, height: size.height)
-    }
-}
-
-// MARK: - Now playing
-
-struct PaperNowPlaying: View {
-    @ObservedObject var player: SpotifyPlayer
-
-    var body: some View {
-        Group {
-            switch player.status {
-            case .notRunning:
-                message(symbol: "moon.zzz.fill", title: "Spotify is asleep", button: ("Open Spotify", player.openSpotify))
-            case .needsPermission:
-                message(symbol: "lock.fill", title: "Let Notch Nook control Spotify", button: ("Open Settings", player.openAutomationSettings))
-            case .failed(let text):
-                message(symbol: "exclamationmark.triangle.fill", title: text, button: nil)
-            case .ready:
-                if let snap = player.snapshot, let track = snap.track {
-                    playing(snap, track)
-                } else {
-                    message(symbol: "music.note", title: "Nothing playing", button: nil)
-                }
-            }
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .modifier(PaperCard())
     }
 
     private func playing(_ snap: PlaybackSnapshot, _ track: Track) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 14) {
             Group {
                 if let art = player.artwork {
                     Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
                 } else {
-                    Rectangle().fill(Palette.inkSoft.c(0.2))
-                        .overlay(Image(systemName: "music.note").foregroundStyle(Palette.inkSoft.c()))
+                    Rectangle().fill(Color.white.opacity(0.08))
+                        .overlay(Image(systemName: "music.note").foregroundStyle(.white.opacity(0.4)))
                 }
             }
-            .frame(width: 72, height: 72)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: 76, height: 76)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(track.title).font(Fonts.soft(13)).lineLimit(1)
-                Text(track.artist).font(Fonts.soft(11, weight: .regular)).foregroundStyle(Palette.inkSoft.c()).lineLimit(1)
-                ProgressRow(snapshot: snap, tint: Palette.moss.c(), track: Palette.ink.c(0.15), text: Palette.inkSoft.c())
-                    .padding(.top, 4)
-                HStack(spacing: 16) {
-                    ControlButton(symbol: "backward.fill", size: 12, color: Palette.ink.c(), action: player.previous)
-                    ControlButton(symbol: snap.state == .playing ? "pause.fill" : "play.fill", size: 16,
-                                  color: Palette.ink.c(), action: player.playPause)
-                    ControlButton(symbol: "forward.fill", size: 12, color: Palette.ink.c(), action: player.next)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(track.artist)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+
+                // Extra headroom so the pet can sit on the bar without covering the artist.
+                ProgressRow(snapshot: snap, tint: player.accent.map { Color(nsColor: $0) } ?? .orange, player: player, pet: pet)
+                    .padding(.top, 13)
+
+                HStack(spacing: 22) {
+                    ControlButton(symbol: "backward.fill", size: 13) { pet.react(); player.previous() }
+                    ControlButton(symbol: snap.state == .playing ? "pause.fill" : "play.fill", size: 18) { pet.react(); player.playPause() }
+                    ControlButton(symbol: "forward.fill", size: 13) { pet.react(); player.next() }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, 1)
             }
-            .foregroundStyle(Palette.ink.c())
-        }
-    }
-
-    private func message(symbol: String, title: String, button: (String, () -> Void)?) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(Palette.inkSoft.c())
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(Fonts.hand(13)).foregroundStyle(Palette.ink.c()).lineLimit(2)
-                if let button {
-                    Button(button.0, action: button.1)
-                        .buttonStyle(.plain)
-                        .font(Fonts.soft(11))
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Capsule().fill(Palette.ink.c(0.85)))
-                        .foregroundStyle(Palette.paper.c())
-                }
-            }
-            Spacer(minLength: 0)
         }
     }
 }
@@ -222,26 +144,48 @@ struct PaperNowPlaying: View {
 struct ProgressRow: View {
     let snapshot: PlaybackSnapshot
     let tint: Color
-    var track: Color = .white.opacity(0.15)
-    var text: Color = .white.opacity(0.5)
+    let player: SpotifyPlayer
+    let pet: Pet
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
             let progress = snapshot.progress(at: context.date)
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Text(formatTime(snapshot.position(at: context.date)))
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(track)
+                        Capsule().fill(Color.white.opacity(0.15))
                         Capsule().fill(tint).frame(width: geo.size.width * progress)
+                    }
+                    // The pet stands on the bar at the playhead.
+                    .overlay(alignment: .bottomLeading) {
+                        petLayer(barWidth: geo.size.width, progress: progress, now: context.date)
                     }
                 }
                 .frame(height: 4)
                 Text(formatTime(snapshot.track?.duration ?? 0))
             }
-            .font(.system(size: 9, weight: .medium, design: .rounded).monospacedDigit())
-            .foregroundStyle(text)
+            .font(.system(size: 10, weight: .medium).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.5))
         }
+    }
+
+    private static let petBox = CGSize(width: 44, height: 40)
+
+    private func petLayer(barWidth: CGFloat, progress: Double, now: Date) -> some View {
+        let pos = pet.update(targetX: barWidth * progress, now: now)
+        let box = Self.petBox
+        let mood = pet.mood(player: player, now: now)
+        let glow = tint
+        return Canvas { ctx, size in
+            PetPainter(mood: mood, lift: pos.lift, glow: glow, t: now.timeIntervalSinceReferenceDate)
+                .paint(&ctx, center: CGPoint(x: size.width / 2, y: size.height - 2))
+        }
+        .frame(width: box.width, height: box.height)
+        .contentShape(Circle().inset(by: 10))
+        .onTapGesture { pet.poke() }
+        .help("boop")
+        .offset(x: pos.x - box.width / 2, y: 2)
     }
 }
 
@@ -250,107 +194,59 @@ struct ProgressRow: View {
 struct ControlButton: View {
     let symbol: String
     let size: CGFloat
-    var color: Color = .white
     let action: () -> Void
+
+    init(symbol: String, size: CGFloat, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.size = size
+        self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
-                .frame(width: 26, height: 20)
+                .frame(width: 30, height: 22)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle(color: color))
+        .buttonStyle(PressStyle())
     }
 }
 
 struct PressStyle: ButtonStyle {
-    var color: Color = .white
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(color.opacity(configuration.isPressed ? 0.6 : 0.95))
+            .foregroundStyle(.white.opacity(configuration.isPressed ? 0.6 : 0.9))
             .scaleEffect(configuration.isPressed ? 0.88 : 1)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 
-// MARK: - Daily note
-
-/// A taped-on paper slip with today's line. Pencil to write your own.
-struct NoteCard: View {
-    @ObservedObject var nook: NookModel
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            VStack(alignment: .leading, spacing: 2) {
-                if nook.isEditingNote {
-                    NoteField(text: $nook.draft, onCommit: nook.commitNote, onCancel: nook.cancelNote)
-                } else {
-                    Text(nook.noteText)
-                        .font(Fonts.hand(nook.noteText.count > 44 ? 12 : 14))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onTapGesture(count: 2) { nook.beginEditingNote() }
-                }
-                Spacer(minLength: 0)
-                Text(nook.isEditingNote ? "return to save · esc to cancel" : (nook.noteIsCustom ? "— you, today" : "— today's note"))
-                    .font(Fonts.hand(9))
-                    .foregroundStyle(Palette.inkSoft.c())
-            }
-            .foregroundStyle(Palette.ink.c())
-            .padding(.leading, 11).padding(.trailing, 18).padding(.top, 11).padding(.bottom, 5)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-            Button(action: nook.isEditingNote ? nook.commitNote : nook.beginEditingNote) {
-                Image(systemName: nook.isEditingNote ? "checkmark" : "pencil")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Palette.inkSoft.c())
-                    .padding(6)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(nook.isEditingNote ? "Save" : "Write today's note")
-        }
-        .background(
-            Palette.paper.c(0.96)
-                .overlay(LinearGradient(colors: [.clear, RGB(0xE9D8B4).c(0.35)], startPoint: .top, endPoint: .bottom))
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 3))
-        .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
-        .overlay(alignment: .top) {
-            // a strip of washi tape
-            Rectangle().fill(RGB(0xE7B8A6).c(0.75))
-                .frame(width: 46, height: 12)
-                .rotationEffect(.degrees(3))
-                .offset(y: -6)
-        }
-    }
-}
-
-// MARK: - Moods
-
-struct MoodRow: View {
-    @ObservedObject var nook: NookModel
+struct EmptyState: View {
+    let symbol: String
+    let title: String
+    let action: (String, () -> Void)?
 
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach(nook.config.moods) { mood in
-                let active = nook.activeMoodID == mood.id
-                Button { nook.select(mood) } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: mood.symbol).font(.system(size: 9, weight: .semibold))
-                        Text(mood.name).font(Fonts.soft(10)).lineLimit(1)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .foregroundStyle(active ? Palette.paper.c() : Palette.ink.c())
-                    .background(active ? Palette.ink.c(0.88) : Palette.paper.c(0.85), in: Capsule())
-                    .overlay(Capsule().stroke(Palette.ink.c(0.2), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.15), radius: 3, y: 2)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help(active ? "Back to the real weather" : (mood.playlist.isEmpty ? mood.name : "\(mood.name): play its playlist"))
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 22))
+                .foregroundStyle(.white.opacity(0.7))
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.8))
+                .lineLimit(2)
+            Spacer(minLength: 8)
+            if let action {
+                Button(action.0, action: action.1)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.white.opacity(0.14)))
+                    .foregroundStyle(.white)
             }
         }
+        .frame(maxHeight: .infinity)
     }
 }

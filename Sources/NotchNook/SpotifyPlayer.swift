@@ -23,7 +23,7 @@ final class SpotifyPlayer: ObservableObject {
     /// Soft colour picked from the album art, used for the drawer's glow.
     @Published private(set) var accent: NSColor?
 
-    /// Last time music was heard playing; nil if not since launch. Drives the spirit's naps.
+    /// Last time music was heard playing; nil if not since launch. Drives the pet's naps.
     private(set) var lastPlayingAt: Date?
 
     private var timer: Timer?
@@ -75,26 +75,6 @@ final class SpotifyPlayer: ObservableObject {
             hold.expect(s.state, until: Date().addingTimeInterval(2))
         }
         send("playpause")
-    }
-
-    /// Plays a playlist/album/track URI. Opens Spotify first if needed (the user asked for music).
-    func play(uri raw: String) {
-        guard let uri = SpotifyURI.sanitized(raw) else { return }
-        let command = "play track \"\(uri)\""
-        if isSpotifyRunning {
-            send(command)
-            return
-        }
-        openSpotify()
-        // Give Spotify a moment to launch, then try a couple of times.
-        for delay in [3.0, 6.0] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, self.isSpotifyRunning, self.snapshot?.state != .playing else { return }
-                    self.send(command)
-                }
-            }
-        }
     }
 
     func next() { send("next track") }

@@ -13,7 +13,7 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>0.1.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
@@ -22,10 +22,6 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>NSLocationUsageDescription</key>
-    <string>Notch Nook uses your rough location to paint the sky with your local weather.</string>
-    <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Notch Nook uses your rough location to paint the sky with your local weather.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Notch Nook shows what's playing in Spotify and lets you play, pause and skip from the notch.</string>
 </dict>
