@@ -157,7 +157,7 @@ final class NotchController {
 
     private func setOpen(_ open: Bool) {
         guard drawer.isOpen != open else { return }
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) {
             drawer.isOpen = open
         }
         panel.ignoresMouseEvents = !open

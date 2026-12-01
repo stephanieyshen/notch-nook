@@ -55,10 +55,11 @@ struct NotchView: View {
             }
             .frame(width: PeekingPet.size.width, height: PeekingPet.size.height, alignment: .top)
             .clipped()
+            // Scoped to the peek only, so it doesn't slow down the drawer opening.
+            .animation(.easeInOut(duration: 0.9), value: waiting.isWaiting)
             .offset(x: drawer.notchSize.width / 2 - PeekingPet.size.width / 2 - 6, y: drawer.notchSize.height)
             .allowsHitTesting(false)
         }
-        .animation(.easeInOut(duration: 0.9), value: waiting.isWaiting && !open)
     }
 
     /// Soft washes of the album's colour and a warm haze, with drifting motes of light.
@@ -264,10 +265,14 @@ struct AirPodsButton: View {
 private final class AirPodsMenu: NSObject {
     private let airPods: AirPodsControl
     private init(_ airPods: AirPodsControl) { self.airPods = airPods }
+    /// Menu items hold their target weakly, and the click is delivered after popUp returns,
+    /// so keep the current target alive until the next menu replaces it.
+    private static var current: AirPodsMenu?
 
     static func show(_ airPods: AirPodsControl) {
         airPods.refresh()
         let target = AirPodsMenu(airPods)
+        current = target
         let menu = NSMenu()
         if let name = airPods.name {
             menu.addItem(NSMenuItem(title: name, action: nil, keyEquivalent: ""))
@@ -286,9 +291,7 @@ private final class AirPodsMenu: NSObject {
             fix.target = target
             menu.addItem(fix)
         }
-        // popUp blocks until the menu closes, so `target` stays alive while it's needed.
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-        withExtendedLifetime(target) {}
     }
 
     @objc private func pick(_ item: NSMenuItem) {

@@ -43,7 +43,9 @@ final class AirPodsControl: ObservableObject {
 
     func set(_ newMode: ListeningMode) {
         problem = nil
-        guard ControlCenterSound.isTrusted(prompt: true) else {
+        let trusted = ControlCenterSound.isTrusted(prompt: true)
+        NSLog("NotchNook: switch to %@ (accessibility trusted=%d)", newMode.name, trusted ? 1 : 0)
+        guard trusted else {
             problem = "Allow Notch Nook in Accessibility to switch modes"
             return
         }
@@ -105,7 +107,9 @@ enum ControlCenterSound {
             let windows: [AXUIElement] = attr(app, kAXWindowsAttribute) ?? []
             for w in windows {
                 if let target = find(name, in: w, depth: 0) {
-                    return AXUIElementPerformAction(target, kAXPressAction as CFString) == .success
+                    let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
+                    NSLog("NotchNook: pressed %@ -> AXError %d. Panel: %@", describe(target), result.rawValue, dump(w, depth: 0))
+                    return result == .success
                 }
             }
             Thread.sleep(forTimeInterval: 0.1)
