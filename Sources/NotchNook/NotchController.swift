@@ -54,6 +54,7 @@ final class NotchController {
     let player = SpotifyPlayer()
     let pet = Pet()
     let airPods = AirPodsControl()
+    let waiting = WaitingWatcher()
 
     private let panel = NotchPanel()
     private var notchRect: CGRect = .zero
@@ -64,12 +65,13 @@ final class NotchController {
     private var suppressUntilExit = false
 
     func start() {
-        let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods)
+        let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods, waiting: waiting)
         panel.contentView = NSHostingView(rootView: root)
         reposition()
         panel.orderFrontRegardless()
         installMonitors()
         player.start()
+        waiting.start()
         airPods.refresh()
     }
 

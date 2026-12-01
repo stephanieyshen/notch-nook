@@ -113,3 +113,14 @@ import Testing
     }
 }
 
+@Suite struct WaitingMarkersTests {
+    let now = Date(timeIntervalSince1970: 50_000)
+
+    @Test func noMarkersMeansNotWaiting() { #expect(!WaitingMarkers.isWaiting(markerDates: [], now: now)) }
+    @Test func freshMarkerMeansWaiting() {
+        #expect(WaitingMarkers.isWaiting(markerDates: [now.addingTimeInterval(-60)], now: now))
+    }
+    @Test func ignoresLeftoversFromOldSessions() {
+        #expect(!WaitingMarkers.isWaiting(markerDates: [now.addingTimeInterval(-WaitingMarkers.staleAfter - 1)], now: now))
+    }
+}
