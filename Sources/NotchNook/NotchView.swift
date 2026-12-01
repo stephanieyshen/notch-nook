@@ -7,6 +7,7 @@ struct NotchView: View {
     @ObservedObject var drawer: DrawerModel
     @ObservedObject var player: SpotifyPlayer
     let pet: Pet
+    @ObservedObject var airPods: AirPodsControl
 
     private let flare: CGFloat = 8   // little outward curve where the shape meets the menu bar
 
@@ -24,7 +25,7 @@ struct NotchView: View {
                     .opacity(open || drawer.hasHardwareNotch ? 1 : 0.85)
 
                 if open {
-                    NowPlayingCard(player: player, pet: pet)
+                    NowPlayingCard(player: player, pet: pet, airPods: airPods)
                         .padding(.top, drawer.notchSize.height + 4)
                         .padding(.horizontal, flare + 18)
                         .padding(.bottom, 14)
@@ -81,6 +82,7 @@ struct DrawerShape: Shape {
 struct NowPlayingCard: View {
     @ObservedObject var player: SpotifyPlayer
     let pet: Pet
+    @ObservedObject var airPods: AirPodsControl
 
     var body: some View {
         switch player.status {
@@ -128,7 +130,7 @@ struct NowPlayingCard: View {
 
                 // Extra headroom so the pet can sit on the bar without covering the artist.
                 ProgressRow(snapshot: snap, tint: player.accent.map { Color(nsColor: $0) } ?? .orange, player: player, pet: pet)
-                    .padding(.top, 13)
+                    .padding(.top, 15)
 
                 HStack(spacing: 22) {
                     ControlButton(symbol: "backward.fill", size: 13) { pet.react(); player.previous() }
@@ -136,6 +138,7 @@ struct NowPlayingCard: View {
                     ControlButton(symbol: "forward.fill", size: 13) { pet.react(); player.next() }
                 }
                 .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) { AirPodsButton(airPods: airPods) }
             }
         }
     }
@@ -170,22 +173,61 @@ struct ProgressRow: View {
         }
     }
 
-    private static let petBox = CGSize(width: 44, height: 40)
+    private static let petBox = CGSize(width: 48, height: 52)
 
     private func petLayer(barWidth: CGFloat, progress: Double, now: Date) -> some View {
-        let pos = pet.update(targetX: barWidth * progress, now: now)
+        let playhead = barWidth * progress
+        let pos = pet.update(targetX: playhead, now: now)
+        let friend = pet.updateFriend(playheadX: playhead, now: now)
         let box = Self.petBox
         let mood = pet.mood(player: player, now: now)
-        let glow = tint
-        return Canvas { ctx, size in
-            PetPainter(mood: mood, lift: pos.lift, glow: glow, t: now.timeIntervalSinceReferenceDate)
-                .paint(&ctx, center: CGPoint(x: size.width / 2, y: size.height - 2))
+        let t = now.timeIntervalSinceReferenceDate
+        return ZStack(alignment: .bottomLeading) {
+            critter(x: friend.x) { ctx, size in
+                FriendPainter(mood: mood, lift: friend.lift, t: t)
+                    .paint(&ctx, center: CGPoint(x: size.width / 2, y: size.height - 2))
+            }
+            critter(x: pos.x) { ctx, size in
+                PetPainter(mood: mood, lift: pos.lift, t: t)
+                    .paint(&ctx, center: CGPoint(x: size.width / 2, y: size.height - 2))
+            }
         }
-        .frame(width: box.width, height: box.height)
-        .contentShape(Circle().inset(by: 10))
-        .onTapGesture { pet.poke() }
-        .help("boop")
-        .offset(x: pos.x - box.width / 2, y: 2)
+    }
+
+    private func critter(x: Double, draw: @escaping (inout GraphicsContext, CGSize) -> Void) -> some View {
+        let box = Self.petBox
+        return Canvas { ctx, size in draw(&ctx, size) }
+            .frame(width: box.width, height: box.height)
+            .contentShape(Rectangle().inset(by: 12).offset(y: 10))
+            .onTapGesture { pet.poke() }
+            .help("boop")
+            .offset(x: x - box.width / 2, y: 2)
+    }
+}
+
+/// Noise-control menu, shown only while AirPods with noise control are connected.
+struct AirPodsButton: View {
+    @ObservedObject var airPods: AirPodsControl
+
+    var body: some View {
+        if !airPods.modes.isEmpty {
+            Menu {
+                if let name = airPods.name { Text(name) }
+                ForEach(airPods.modes, id: \.self) { mode in
+                    Button { airPods.set(mode) } label: {
+                        if mode == airPods.mode { Label(mode.name, systemImage: "checkmark") } else { Text(mode.name) }
+                    }
+                }
+            } label: {
+                Image(systemName: "airpodspro")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.75))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(airPods.mode?.name ?? "Noise control")
+        }
     }
 }
 

@@ -24,5 +24,7 @@
     <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>Notch Nook shows what's playing in Spotify and lets you play, pause and skip from the notch.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Notch Nook switches your AirPods between noise cancellation, transparency and adaptive.</string>
 </dict>
 </plist>

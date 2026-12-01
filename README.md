@@ -6,9 +6,12 @@ so far it just shows what's playing on spotify. hover over the notch and you get
 art, song, artist, a progress bar, and play/pause/skip. move the mouse away or swipe up to
 close it.
 
-a tiny dandelion-fluff spirit lives on the progress bar. it rides along with the song, hops
-when you press the buttons, leaps over when you skip, and dozes off when the music stops.
-tap it to say hi.
+a round little blue forest creature and its ink-drop friend live on the progress bar. they ride
+along with the song, hop when you press the buttons, leap over when you skip, and doze off when
+the music stops. tap them to say hi.
+
+when airpods with noise control are connected, a small airpods button next to the controls lets
+you switch between off, transparency, adaptive and noise cancellation.
 
 on macs without a notch it shows a small black pill at the top of the screen instead.
 

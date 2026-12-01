@@ -91,3 +91,24 @@ import Testing
         #expect(after.lift == 0)
     }
 }
+
+@Suite struct ListeningModeTests {
+    @Test func airPodsPro2GetsEveryMode() {
+        #expect(ListeningMode.available(anc: true, transparency: true, productID: 0x2014)
+                == [.off, .transparency, .adaptive, .noiseCancellation])
+    }
+
+    @Test func otherModelsSkipAdaptive() {
+        #expect(ListeningMode.available(anc: true, transparency: true, productID: 0x201F)
+                == [.off, .transparency, .noiseCancellation])
+    }
+
+    @Test func noNoiseControlMeansNoMenu() {
+        #expect(ListeningMode.available(anc: false, transparency: false, productID: 0x2014).isEmpty)
+    }
+
+    @Test func rawValuesMatchTheBluetoothStack() {
+        #expect(ListeningMode(rawValue: 2) == .noiseCancellation)
+        #expect(ListeningMode(rawValue: 0) == nil)
+    }
+}

@@ -53,6 +53,7 @@ final class NotchController {
     let drawer = DrawerModel()
     let player = SpotifyPlayer()
     let pet = Pet()
+    let airPods = AirPodsControl()
 
     private let panel = NotchPanel()
     private var notchRect: CGRect = .zero
@@ -63,7 +64,7 @@ final class NotchController {
     private var suppressUntilExit = false
 
     func start() {
-        let root = NotchView(drawer: drawer, player: player, pet: pet)
+        let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods)
         panel.contentView = NSHostingView(rootView: root)
         reposition()
         panel.orderFrontRegardless()
@@ -157,6 +158,9 @@ final class NotchController {
             drawer.isOpen = open
         }
         panel.ignoresMouseEvents = !open
-        if open { player.refreshNow() }
+        if open {
+            player.refreshNow()
+            airPods.refresh()
+        }
     }
 }
