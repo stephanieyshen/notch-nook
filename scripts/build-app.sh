@@ -23,8 +23,13 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN_DIR/NotchNook" "$APP/Contents/MacOS/NotchNook"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-# Ad-hoc signature. macOS may ask again for Spotify permission after each rebuild.
-codesign --force --sign - "$APP"
+# Sign with the local identity from scripts/make-signing-identity.sh if it exists, so macOS keeps
+# the app's permissions across rebuilds. Otherwise ad-hoc (permissions may reset each build).
+if security find-identity -p codesigning 2>/dev/null | grep -q "Notch Nook Local"; then
+  codesign --force --sign "Notch Nook Local" "$APP"
+else
+  codesign --force --sign - "$APP"
+fi
 echo "Built $APP"
 
 if [[ $RUN == 1 ]]; then

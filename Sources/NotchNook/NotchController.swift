@@ -70,6 +70,7 @@ final class NotchController {
         panel.orderFrontRegardless()
         installMonitors()
         player.start()
+        airPods.refresh()
     }
 
     /// Recompute the notch and move the panel. Call when screens change.

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import NotchNookCore
 
@@ -30,6 +31,13 @@ struct NotchView: View {
                         .padding(.horizontal, flare + 18)
                         .padding(.bottom, 14)
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                }
+                if open {
+                    AirPodsButton(airPods: airPods)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(.trailing, flare + 12)
+                        .padding(.bottom, 10)
+                        .transition(.opacity)
                 }
             }
             .frame(width: width, height: height)
@@ -138,7 +146,6 @@ struct NowPlayingCard: View {
                     ControlButton(symbol: "forward.fill", size: 13) { pet.react(); player.next() }
                 }
                 .frame(maxWidth: .infinity)
-                .overlay(alignment: .trailing) { AirPodsButton(airPods: airPods) }
             }
         }
     }
@@ -179,7 +186,6 @@ struct ProgressRow: View {
         let playhead = barWidth * progress
         let pos = pet.update(targetX: playhead, now: now)
         let friend = pet.updateFriend(playheadX: playhead, now: now)
-        let box = Self.petBox
         let mood = pet.mood(player: player, now: now)
         let t = now.timeIntervalSinceReferenceDate
         return ZStack(alignment: .bottomLeading) {
@@ -205,30 +211,55 @@ struct ProgressRow: View {
     }
 }
 
-/// Noise-control menu, shown only while AirPods with noise control are connected.
+/// AirPods icon in the drawer's corner, shown only while AirPods with noise control are
+/// connected. Opens a native menu (a SwiftUI Menu draws its icon dark, invisible on the black drawer).
 struct AirPodsButton: View {
     @ObservedObject var airPods: AirPodsControl
 
     var body: some View {
         if !airPods.modes.isEmpty {
-            Menu {
-                if let name = airPods.name { Text(name) }
-                ForEach(airPods.modes, id: \.self) { mode in
-                    Button { airPods.set(mode) } label: {
-                        if mode == airPods.mode { Label(mode.name, systemImage: "checkmark") } else { Text(mode.name) }
-                    }
-                }
-            } label: {
-                Image(systemName: "airpodspro")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.75))
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(airPods.mode?.name ?? "Noise control")
+            ControlButton(symbol: "airpodspro", size: 12) { AirPodsMenu.show(airPods) }
+                .help(airPods.mode.map { "AirPods: \($0.name)" } ?? "AirPods noise control")
         }
     }
+}
+
+@MainActor
+private final class AirPodsMenu: NSObject {
+    private let airPods: AirPodsControl
+    private init(_ airPods: AirPodsControl) { self.airPods = airPods }
+
+    static func show(_ airPods: AirPodsControl) {
+        airPods.refresh()
+        let target = AirPodsMenu(airPods)
+        let menu = NSMenu()
+        if let name = airPods.name {
+            menu.addItem(NSMenuItem(title: name, action: nil, keyEquivalent: ""))
+            menu.addItem(.separator())
+        }
+        for mode in airPods.modes {
+            let item = NSMenuItem(title: mode.name, action: #selector(pick(_:)), keyEquivalent: "")
+            item.target = target
+            item.tag = mode.rawValue
+            item.state = mode == airPods.mode ? .on : .off
+            menu.addItem(item)
+        }
+        if let problem = airPods.problem {
+            menu.addItem(.separator())
+            let fix = NSMenuItem(title: problem + "\u{2026}", action: #selector(openSettings), keyEquivalent: "")
+            fix.target = target
+            menu.addItem(fix)
+        }
+        // popUp blocks until the menu closes, so `target` stays alive while it's needed.
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        withExtendedLifetime(target) {}
+    }
+
+    @objc private func pick(_ item: NSMenuItem) {
+        if let mode = ListeningMode(rawValue: item.tag) { airPods.set(mode) }
+    }
+
+    @objc private func openSettings() { airPods.openAccessibilitySettings() }
 }
 
 // Note: no @State anywhere. The Command Line Tools ship without the SwiftUI macro

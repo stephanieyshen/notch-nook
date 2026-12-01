@@ -1,8 +1,8 @@
 import SwiftUI
 import NotchNookCore
 
-/// The pet: a round, dusty-blue forest creature, with a small ink-drop friend that follows
-/// it along the progress bar. Both are original characters, drawn soft like pencil and wash.
+/// The pet: a round, dusty-blue forest creature with a sprout on its head, and a small fuzzy
+/// charcoal friend that follows it along the progress bar. Drawn soft, like a watercolour wash.
 ///
 /// Holds their motion between frames. Not an ObservableObject: the pets are drawn in a
 /// TimelineView, so it reads this every frame anyway.
@@ -11,10 +11,10 @@ final class Pet {
     private(set) var cheeredAt: Date?
     private var motion = PetMotion()
     private var friend = PetMotion()
-    /// How far behind the creature the ink drop walks.
+    /// How far behind the creature the fuzzy friend walks.
     static let friendGap = 17.0
 
-    /// A control was pressed: hop, the ink drop a beat later.
+    /// A control was pressed: hop, the friend a beat later.
     func react() {
         motion.hop(at: Date(), height: 8)
         friend.hop(at: Date().addingTimeInterval(0.12), height: 6)
@@ -31,7 +31,7 @@ final class Pet {
         motion.update(targetX: targetX, now: now)
     }
 
-    /// The ink drop walks behind, or in front near the start of the bar (leapfrogging over).
+    /// The friend walks behind, or in front near the start of the bar (leapfrogging over).
     func updateFriend(playheadX: Double, now: Date) -> (x: Double, lift: Double) {
         let target = playheadX >= Self.friendGap ? playheadX - Self.friendGap : playheadX + Self.friendGap
         return friend.update(targetX: target, now: now)
@@ -90,19 +90,9 @@ struct PetPainter {
                  with: .radialGradient(Gradient(colors: [Ink.paleBlue.opacity(0.22 * breathe), .clear]),
                                        center: CGPoint(x: cx, y: by - h / 2), startRadius: 2, endRadius: 18))
 
-        let line = GraphicsContext.Shading.color(Ink.line.opacity(0.6))
         let fur = GraphicsContext.Shading.linearGradient(
             Gradient(colors: [Ink.furTop, Ink.furBottom]),
             startPoint: CGPoint(x: cx, y: by - h), endPoint: CGPoint(x: cx, y: by))
-
-        // ears: small rounded nubs, tipped slightly outward
-        for side in [-1.0, 1.0] {
-            let ear = Path(ellipseIn: CGRect(x: -2.2, y: -3.4, width: 4.4, height: 6.8))
-                .applying(CGAffineTransform(rotationAngle: side * 0.32))
-                .applying(CGAffineTransform(translationX: cx + side * w * 0.5, y: by - h * 0.93))
-            ctx.fill(ear, with: fur)
-            ctx.stroke(ear, with: line, lineWidth: 0.7)
-        }
 
         // body: a soft pear shape
         var body = Path()
@@ -115,15 +105,29 @@ struct PetPainter {
                       control1: CGPoint(x: cx + w * 0.55, y: by - h), control2: CGPoint(x: cx + w * 0.95, y: by - h * 0.8))
         body.addCurve(to: CGPoint(x: cx, y: by),
                       control1: CGPoint(x: cx + w * 1.05, y: by - h * 0.2), control2: CGPoint(x: cx + w * 0.95, y: by))
-        ctx.fill(body, with: fur)
-
-        // plain cream belly, a little washed out
-        ctx.fill(Path(ellipseIn: CGRect(x: cx - w * 0.58, y: by - h * 0.5, width: w * 1.16, height: h * 0.46)),
-                 with: .color(Ink.cream.opacity(0.85)))
-
-        // pencil line, drawn twice slightly apart so it feels hand-drawn
-        ctx.stroke(body, with: line, lineWidth: 0.8)
-        ctx.stroke(body.applying(CGAffineTransform(translationX: 0.35, y: -0.3)), with: .color(Ink.line.opacity(0.18)), lineWidth: 0.6)
+        // Painted as a soft wash: no outlines, edges blurred so it melts into the light.
+        ctx.drawLayer { layer in
+            layer.addFilter(.blur(radius: 0.6))
+            // ears: pointed, tipped slightly outward, softened by the blur
+            for side in [-1.0, 1.0] {
+                var ear = Path()
+                ear.move(to: CGPoint(x: -2.6, y: 2.5))
+                ear.addQuadCurve(to: CGPoint(x: 0, y: -5.2), control: CGPoint(x: -2.2, y: -2.2))
+                ear.addQuadCurve(to: CGPoint(x: 2.6, y: 2.5), control: CGPoint(x: 2.2, y: -2.2))
+                ear.closeSubpath()
+                ear = ear.applying(CGAffineTransform(rotationAngle: side * 0.28))
+                    .applying(CGAffineTransform(translationX: cx + side * w * 0.48, y: by - h * 0.95))
+                layer.fill(ear, with: fur)
+            }
+            layer.fill(body, with: fur)
+            // moonlight catching the top edge
+            layer.stroke(body, with: .color(Ink.paleBlue.opacity(0.35)), lineWidth: 0.9)
+            // cream belly that fades out at its edges
+            let belly = CGRect(x: cx - w * 0.62, y: by - h * 0.52, width: w * 1.24, height: h * 0.5)
+            layer.fill(Path(ellipseIn: belly),
+                       with: .radialGradient(Gradient(colors: [Ink.cream.opacity(0.9), Ink.cream.opacity(0.55), Ink.cream.opacity(0)]),
+                                             center: CGPoint(x: belly.midX, y: belly.midY), startRadius: 0, endRadius: w * 0.68))
+        }
 
         // little feet
         for side in [-1.0, 1.0] {
@@ -132,6 +136,7 @@ struct PetPainter {
         }
 
         face(&ctx, cx: cx, eyeY: by - h * 0.7, w: w)
+        sprout(&ctx, base: CGPoint(x: cx, y: by - h + 0.5))
 
         // drifting extras: notes while dancing, z's while napping, stars when booped
         switch mood {
@@ -154,6 +159,29 @@ struct PetPainter {
                 ctx.fill(Self.star(at: at, r: 2.2 * (1 - p * 0.4)), with: .color(Ink.paleBlue.opacity(1 - p)))
             }
         case .idle: break
+        }
+    }
+
+    /// A little two-leaf sprout on its head, swaying in a breeze.
+    private func sprout(_ ctx: inout GraphicsContext, base: CGPoint) {
+        let sway = sin(t * 1.4) * 0.18
+        let leafGreen = Color(red: 0.62, green: 0.80, blue: 0.62)
+        var layer = ctx
+        layer.addFilter(.blur(radius: 0.3))
+        layer.translateBy(x: base.x, y: base.y)
+        layer.rotate(by: .radians(sway))
+        var stem = Path()
+        stem.move(to: .zero)
+        stem.addQuadCurve(to: CGPoint(x: 0.4, y: -3.6), control: CGPoint(x: -0.6, y: -1.8))
+        layer.stroke(stem, with: .color(leafGreen.opacity(0.9)), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
+        for side in [-1.0, 1.0] {
+            var leaf = Path()
+            leaf.move(to: .zero)
+            leaf.addQuadCurve(to: CGPoint(x: 3.4, y: 0), control: CGPoint(x: 1.6, y: -1.6))
+            leaf.addQuadCurve(to: .zero, control: CGPoint(x: 1.6, y: 1.2))
+            let placed = leaf.applying(CGAffineTransform(scaleX: side, y: 1).rotated(by: -0.35))
+                .applying(CGAffineTransform(translationX: 0.4, y: -3.6))
+            layer.fill(placed, with: .color(leafGreen.opacity(0.85)))
         }
     }
 
@@ -195,7 +223,8 @@ struct PetPainter {
     }
 }
 
-/// The ink-drop friend: a smooth navy droplet with a swaying tip and two dot eyes.
+/// The friend: a soft, fuzzy little charcoal puff with bright eyes, with blue star doodles
+/// drifting around it.
 struct FriendPainter {
     let mood: CreatureMood
     let lift: Double
@@ -208,7 +237,7 @@ struct FriendPainter {
             let beat = abs(sin(t * .pi * 1.6 + 0.6))   // a little off the creature's beat
             bounce = beat * 1.6
             squash = (1 - beat) * 0.1
-        case .sleeping: squash = 0.15 + sin(t * 1.1) * 0.03
+        case .sleeping: squash = 0.14 + sin(t * 1.1) * 0.03
         case .idle: squash = sin(t * 2.3) * 0.03
         case .happy: break
         }
@@ -216,36 +245,58 @@ struct FriendPainter {
 
         let r = 5.0
         let rx = r * (1 + squash), ry = r * (1 - squash)
-        let cx = center.x, cy = center.y - ry - 0.8 - bounce - lift
+        let cx = center.x, cy = center.y - ry - 1.2 - bounce - lift
 
-        let sw = max(4, 9 - lift * 0.5)
+        let sw = max(4, 10 - lift * 0.5)
         ctx.fill(Path(ellipseIn: CGRect(x: cx - sw / 2, y: center.y - 1.3, width: sw, height: 2.2)),
                  with: .color(.black.opacity(0.3)))
 
-        // droplet: round bottom, tip on top that sways
-        let sway = sin(t * 1.7) * 1.4
-        var drop = Path()
-        drop.move(to: CGPoint(x: cx + sway, y: cy - ry * 2.1))
-        drop.addCurve(to: CGPoint(x: cx + rx, y: cy + ry * 0.1),
-                      control1: CGPoint(x: cx + rx * 0.35 + sway * 0.5, y: cy - ry * 1.4), control2: CGPoint(x: cx + rx, y: cy - ry * 0.6))
-        drop.addCurve(to: CGPoint(x: cx - rx, y: cy + ry * 0.1),
-                      control1: CGPoint(x: cx + rx, y: cy + ry * 1.25), control2: CGPoint(x: cx - rx, y: cy + ry * 1.25))
-        drop.addCurve(to: CGPoint(x: cx + sway, y: cy - ry * 2.1),
-                      control1: CGPoint(x: cx - rx, y: cy - ry * 0.6), control2: CGPoint(x: cx - rx * 0.35 + sway * 0.5, y: cy - ry * 1.4))
-        ctx.fill(drop, with: .radialGradient(
-            Gradient(colors: [Color(red: 0.46, green: 0.57, blue: 0.78), Color(red: 0.27, green: 0.37, blue: 0.58), Ink.navy]),
-            center: CGPoint(x: cx - 1.8, y: cy - 1.8), startRadius: 0, endRadius: r * 1.6))
-        // a soft glint
-        ctx.fill(Path(ellipseIn: CGRect(x: cx - rx * 0.6, y: cy - ry * 0.9, width: 1.6, height: 2.2)),
-                 with: .color(.white.opacity(0.35)))
+        // a faint cool glow so the dark puff still reads on the black drawer
+        ctx.fill(Path(ellipseIn: CGRect(x: cx - 11, y: cy - 11, width: 22, height: 22)),
+                 with: .radialGradient(Gradient(colors: [Ink.paleBlue.opacity(0.22), .clear]),
+                                       center: CGPoint(x: cx, y: cy), startRadius: 2, endRadius: 11))
 
-        let eyeY = cy + 0.3
-        for ex in [cx - 1.8, cx + 1.8] {
-            if mood == .sleeping {
-                ctx.fill(Path(CGRect(x: ex - 0.8, y: eyeY, width: 1.6, height: 0.45)), with: .color(.white.opacity(0.75)))
-            } else {
-                ctx.fill(Path(ellipseIn: CGRect(x: ex - 0.75, y: eyeY - 0.9, width: 1.5, height: 1.8)), with: .color(.white.opacity(0.95)))
+        // fuzz: many fine wisps, gently trembling
+        ctx.drawLayer { layer in
+            layer.addFilter(.blur(radius: 0.4))
+            for i in 0..<44 {
+                let a = Double(i) / 44 * .pi * 2 + sin(Double(i) * 7.1) * 0.06
+                let tremble = sin(t * 3 + Double(i) * 1.7) * 0.35
+                let len = r + 1.6 + 0.9 * abs(sin(Double(i) * 3.3)) + tremble
+                var wisp = Path()
+                wisp.move(to: CGPoint(x: cx + cos(a) * rx * 0.6, y: cy + sin(a) * ry * 0.6))
+                wisp.addLine(to: CGPoint(x: cx + cos(a) * len * (1 + squash), y: cy + sin(a) * len * (1 - squash)))
+                layer.stroke(wisp, with: .color(Color(red: 0.2, green: 0.22, blue: 0.3).opacity(0.85)), lineWidth: 0.7)
             }
+            layer.fill(Path(ellipseIn: CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2)),
+                       with: .radialGradient(Gradient(colors: [Color(red: 0.24, green: 0.26, blue: 0.34), Color(red: 0.08, green: 0.09, blue: 0.13)]),
+                                             center: CGPoint(x: cx - 1.5, y: cy - 1.5), startRadius: 0, endRadius: r * 1.2))
+        }
+
+        // eyes: white with tiny dark pupils, closed lines while napping
+        let eyeY = cy - 0.3
+        for ex in [cx - 1.9, cx + 1.9] {
+            if mood == .sleeping {
+                ctx.fill(Path(CGRect(x: ex - 0.9, y: eyeY, width: 1.8, height: 0.45)), with: .color(.white.opacity(0.75)))
+            } else {
+                let blink = (t + 1.7).truncatingRemainder(dividingBy: 5.1) < 0.12
+                ctx.fill(Path(ellipseIn: CGRect(x: ex - 1.1, y: eyeY - (blink ? 0.2 : 1.2), width: 2.2, height: blink ? 0.5 : 2.4)),
+                         with: .color(.white.opacity(0.95)))
+                if !blink {
+                    ctx.fill(Path(ellipseIn: CGRect(x: ex - 0.4, y: eyeY - 0.5, width: 0.8, height: 0.9)), with: .color(.black))
+                }
+            }
+        }
+
+        // blue star doodles drifting slowly around it
+        let blues = [Ink.paleBlue, Color(red: 0.55, green: 0.66, blue: 0.92), Color(red: 0.86, green: 0.91, blue: 1)]
+        for i in 0..<3 {
+            let p = (t * 0.18 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+            let a = t * 0.5 + Double(i) * 2.1
+            let at = CGPoint(x: cx + cos(a) * 9, y: cy - 2 - p * 9 + sin(a) * 2)
+            let fade = sin(p * .pi)
+            ctx.fill(PetPainter.star(at: at, r: 1.4 + 0.5 * sin(t * 2 + Double(i))),
+                     with: .color(blues[i].opacity((mood == .sleeping ? 0.4 : 0.85) * fade)))
         }
     }
 }

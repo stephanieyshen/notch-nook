@@ -6,7 +6,7 @@ so far it just shows what's playing on spotify. hover over the notch and you get
 art, song, artist, a progress bar, and play/pause/skip. move the mouse away or swipe up to
 close it.
 
-a round little blue forest creature and its ink-drop friend live on the progress bar. they ride
+a round little blue forest creature and its fuzzy friend live on the progress bar. they ride
 along with the song, hop when you press the buttons, leap over when you skip, and doze off when
 the music stops. tap them to say hi.
 
@@ -45,3 +45,4 @@ scripts/test.sh   # tests (plain `swift test` can't find the testing plugin with
 
 - [x] now playing
 - [x] a tiny creature that bobs to the music and naps when it stops
+- [ ] have the pet do different things as you hover over it
