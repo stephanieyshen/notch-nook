@@ -32,7 +32,9 @@ final class AirPodsControl: ObservableObject {
             device = d
             name = d.name
             modes = available
-            mode = Self.int(d, "listeningMode").flatMap(ListeningMode.init(rawValue:))
+            let raw = Self.int(d, "listeningMode")
+            mode = raw.flatMap(ListeningMode.init(rawValue:))
+            trace("%@: listeningMode raw=%@", d.name ?? "?", raw.map(String.init) ?? "unreadable")
             return
         }
         device = nil
@@ -44,7 +46,7 @@ final class AirPodsControl: ObservableObject {
     func set(_ newMode: ListeningMode) {
         problem = nil
         let trusted = ControlCenterSound.isTrusted(prompt: true)
-        NSLog("NotchNook: switch to %@ (accessibility trusted=%d)", newMode.name, trusted ? 1 : 0)
+        trace("switch to %@ (accessibility trusted=%d)", newMode.name, trusted ? 1 : 0)
         guard trusted else {
             problem = "Allow Notch Nook in Accessibility to switch modes"
             return
@@ -85,44 +87,80 @@ enum ControlCenterSound {
 
     static func press(mode name: String) -> Bool {
         guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first?.processIdentifier
-        else { NSLog("NotchNook: Control Center process not found"); return false }
+        else { trace("Control Center process not found"); return false }
         let app = AXUIElementCreateApplication(pid)
-        var raw: CFTypeRef?
-        let err = AXUIElementCopyAttributeValue(app, "AXExtrasMenuBar" as CFString, &raw)
-        guard err == .success, let extras = raw.map({ $0 as! AXUIElement }) else {
-            NSLog("NotchNook: no extras menu bar (AXError %d, trusted=%d)", err.rawValue, AXIsProcessTrusted() ? 1 : 0)
+        // The Sound icon used to belong to Control Center; on newer macOS the menu-bar extras can
+        // live in another process, so check Control Center first, then every other running app.
+        var sound: AXUIElement?
+        var soundOwner = app
+        var seen: [String] = []
+        let others = NSWorkspace.shared.runningApplications.filter { $0.processIdentifier != pid }
+        for candidate in [pid] + others.map(\.processIdentifier) {
+            let owner = AXUIElementCreateApplication(candidate)
+            AXUIElementSetMessagingTimeout(owner, 0.3)
+            var items: [AXUIElement] = []
+            if let extras: AXUIElement = attr(owner, "AXExtrasMenuBar") {
+                // MenuBarAgent wraps each icon in an AXGroup; look inside the groups too.
+                let top: [AXUIElement] = attr(extras, kAXChildrenAttribute) ?? []
+                items = top.flatMap { [$0] + menuBarItems(in: $0, depth: 1) }
+            }
+            if candidate == pid && items.isEmpty { items = menuBarItems(in: owner, depth: 0) }
+            if !items.isEmpty {
+                let who = NSRunningApplication(processIdentifier: candidate)?.bundleIdentifier ?? "pid \(candidate)"
+                seen.append(who + ": " + items.map(describe).joined(separator: " | "))
+                if let extras: AXUIElement = attr(owner, "AXExtrasMenuBar") { seen.append(dump(extras, depth: 0, maxDepth: 4)) }
+            }
+            let isItem = { (e: AXUIElement) in (attr(e, kAXRoleAttribute) as String?) == "AXMenuBarItem" }
+            if let hit = items.first(where: { isItem($0) && isSoundItem($0) }) ?? items.first(where: { isSoundItem($0) }) {
+                sound = hit
+                soundOwner = owner
+                trace("Sound item is in %@", NSRunningApplication(processIdentifier: candidate)?.bundleIdentifier ?? "pid \(candidate)")
+                break
+            }
+        }
+        guard let sound else {
+            trace("Sound item not found. Menu-bar extras seen:\n%@", seen.joined(separator: "\n"))
             return false
         }
-        let items: [AXUIElement] = attr(extras, kAXChildrenAttribute) ?? []
-        guard let sound = items.first(where: { isSoundItem($0) }) else {
-            NSLog("NotchNook: Sound menu-bar item not found among %@", items.map(describe).joined(separator: " | "))
-            return false
-        }
+        trace("found Sound item: %@", describe(sound))
         AXUIElementPerformAction(sound, kAXPressAction as CFString)
         defer { AXUIElementPerformAction(sound, kAXPressAction as CFString) }   // close the panel again
 
         // The panel takes a moment to appear and fill in.
         let deadline = Date().addingTimeInterval(2)
         while Date() < deadline {
-            let windows: [AXUIElement] = attr(app, kAXWindowsAttribute) ?? []
+            let windows: [AXUIElement] = (attr(soundOwner, kAXWindowsAttribute) ?? [])
+                + (soundOwner == app ? [] : attr(app, kAXWindowsAttribute) ?? [])
             for w in windows {
                 if let target = find(name, in: w, depth: 0) {
                     let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
-                    NSLog("NotchNook: pressed %@ -> AXError %d. Panel: %@", describe(target), result.rawValue, dump(w, depth: 0))
+                    trace("pressed %@ -> AXError %d. Panel: %@", describe(target), result.rawValue, dump(w, depth: 0))
                     return result == .success
                 }
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        let windows: [AXUIElement] = attr(app, kAXWindowsAttribute) ?? []
-        NSLog("NotchNook: '%@' not found in Sound panel: %@", name, windows.map { dump($0, depth: 0) }.joined(separator: "\n"))
+        let windows: [AXUIElement] = (attr(soundOwner, kAXWindowsAttribute) ?? [])
+            + (soundOwner == app ? [] : attr(app, kAXWindowsAttribute) ?? [])
+        trace("'%@' not found in Sound panel: %@", name, windows.map { dump($0, depth: 0) }.joined(separator: "\n"))
         return false
+    }
+
+    /// Every AXMenuBarItem under `e`, a few levels deep.
+    private static func menuBarItems(in e: AXUIElement, depth: Int) -> [AXUIElement] {
+        guard depth < 5 else { return [] }
+        let role: String = attr(e, kAXRoleAttribute) ?? ""
+        if role == "AXMenuBarItem" { return [e] }
+        let kids: [AXUIElement] = attr(e, kAXChildrenAttribute) ?? []
+        return kids.flatMap { menuBarItems(in: $0, depth: depth + 1) }
     }
 
     private static func isSoundItem(_ e: AXUIElement) -> Bool {
         let id: String = attr(e, "AXIdentifier") ?? ""
         let desc: String = attr(e, kAXDescriptionAttribute) ?? ""
-        return id == "com.apple.menuextra.sound" || desc.localizedCaseInsensitiveContains("sound")
+        let title: String = attr(e, kAXTitleAttribute) ?? ""
+        return id.localizedCaseInsensitiveContains("sound") || desc.localizedCaseInsensitiveContains("sound")
+            || title.localizedCaseInsensitiveContains("sound") || desc.localizedCaseInsensitiveContains("volume")
     }
 
     private static func find(_ name: String, in e: AXUIElement, depth: Int) -> AXUIElement? {
@@ -150,9 +188,20 @@ enum ControlCenterSound {
         return parts.compactMap { $0 }.joined(separator: "/")
     }
 
-    private static func dump(_ e: AXUIElement, depth: Int) -> String {
-        guard depth < 10 else { return "" }
+    private static func dump(_ e: AXUIElement, depth: Int, maxDepth: Int = 10) -> String {
+        guard depth < maxDepth else { return "" }
         let kids: [AXUIElement] = attr(e, kAXChildrenAttribute) ?? []
-        return String(repeating: "  ", count: depth) + describe(e) + "\n" + kids.map { dump($0, depth: depth + 1) }.joined()
+        return String(repeating: "  ", count: depth) + describe(e) + "\n"
+            + kids.map { dump($0, depth: depth + 1, maxDepth: maxDepth) }.joined()
     }
+}
+
+/// Appends a line to ~/Library/Logs/NotchNook.log (and the system log) for debugging AirPods switching.
+func trace(_ format: String, _ args: CVarArg...) {
+    let line = String(format: format, arguments: args)
+    NSLog("NotchNook: %@", line)
+    let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/NotchNook.log")
+    let data = Data("\(Date()) \(line)\n".utf8)
+    if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(data); try? h.close() }
+    else { try? data.write(to: url) }
 }
