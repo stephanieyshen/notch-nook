@@ -13,6 +13,14 @@ the music stops. tap them to say hi.
 when airpods with noise control are connected, a small airpods button next to the controls lets
 you switch between off, transparency, adaptive and noise cancellation.
 
+the little icons in the drawer's top-left corner switch tabs:
+
+- **timer**: type what's next and when ("25", "1h30", "at 3:15pm"), and hit return. while it
+  runs, the task and the time left sit right beside the notch, so you always see when you need to
+  go. when it's up it chimes and glows until you hit done or snooze.
+- **mirror**: your camera, flipped like a mirror, so you don't have to open facetime to check
+  yourself. the camera only runs while the mirror tab is open.
+
 on macs without a notch it shows a small black pill at the top of the screen instead.
 
 it's early and probably a bit buggy, so heads up.
@@ -45,4 +53,6 @@ scripts/test.sh   # tests (plain `swift test` can't find the testing plugin with
 
 - [x] now playing
 - [x] a tiny creature that bobs to the music and naps when it stops
+- [x] timer that stays beside the notch
+- [x] mirror
 - [ ] have the pet do different things as you hover over it

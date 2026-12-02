@@ -10,30 +10,49 @@ struct NotchView: View {
     let pet: Pet
     @ObservedObject var airPods: AirPodsControl
     @ObservedObject var waiting: WaitingWatcher
+    @ObservedObject var timer: FocusTimer
+    @ObservedObject var mirror: CameraMirror
 
     private let flare: CGFloat = 8   // little outward curve where the shape meets the menu bar
 
     var body: some View {
         let open = drawer.isOpen
-        let width = open ? DrawerModel.openWidth : drawer.notchSize.width + flare * 2
-        let height = open ? drawer.notchSize.height + DrawerModel.contentHeight : drawer.notchSize.height
+        let notch = drawer.notchSize
+        let ears = !open && timer.isActive
+        let width = open ? DrawerModel.openWidth : notch.width + flare * 2 + (ears ? DrawerModel.earWidth * 2 : 0)
+        let height = open ? notch.height + DrawerModel.contentHeight(for: drawer.tab) : notch.height
+        let shape = DrawerShape(flare: flare, bottomRadius: open ? 24 : 10)
 
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                DrawerShape(flare: flare, bottomRadius: open ? 24 : 10)
+                shape
                     .fill(Color.black)
-                    .overlay(dreamy.clipShape(DrawerShape(flare: flare, bottomRadius: open ? 24 : 10)))
+                    .overlay(dreamy.clipShape(shape))
                     // On Macs without a notch, keep the closed pill subtle.
-                    .opacity(open || drawer.hasHardwareNotch ? 1 : 0.85)
+                    .opacity(open || drawer.hasHardwareNotch || ears ? 1 : 0.85)
 
+                if ears {
+                    TimerEars(timer: timer, notchWidth: notch.width, height: notch.height)
+                        .transition(.opacity)
+                }
                 if open {
-                    NowPlayingCard(player: player, pet: pet, airPods: airPods)
-                        .padding(.top, drawer.notchSize.height + 4)
+                    // Tabs on the left of the notch, a running timer on its right.
+                    HStack {
+                        TabBar(drawer: drawer, timer: timer)
+                        Spacer()
+                        if drawer.tab != .timer { TimerBadge(timer: timer) }
+                    }
+                    .frame(height: notch.height)
+                    .padding(.horizontal, flare + 16)
+                    .transition(.opacity)
+
+                    content
+                        .padding(.top, notch.height + 4)
                         .padding(.horizontal, flare + 18)
                         .padding(.bottom, 14)
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 }
-                if open {
+                if open && drawer.tab == .music {
                     AirPodsButton(airPods: airPods)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         .padding(.trailing, flare + 12)
@@ -59,6 +78,14 @@ struct NotchView: View {
             .animation(.easeInOut(duration: 0.9), value: waiting.isWaiting)
             .offset(x: drawer.notchSize.width / 2 - PeekingPet.size.width / 2 - 6, y: drawer.notchSize.height)
             .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch drawer.tab {
+        case .music: NowPlayingCard(player: player, pet: pet, airPods: airPods)
+        case .timer: TimerCard(timer: timer)
+        case .mirror: MirrorCard(mirror: mirror)
         }
     }
 

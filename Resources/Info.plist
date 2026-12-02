@@ -24,6 +24,8 @@
     <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>Notch Nook shows what's playing in Spotify and lets you play, pause and skip from the notch.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Notch Nook shows your camera in the mirror tab, only while that tab is open.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Notch Nook switches your AirPods between noise cancellation, transparency and adaptive.</string>
 </dict>

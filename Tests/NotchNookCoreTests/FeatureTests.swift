@@ -148,3 +148,53 @@ import Testing
     }
 }
 
+
+@Suite struct CountdownTests {
+    var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    // 2026-12-02 14:00:00 UTC
+    let now = Date(timeIntervalSince1970: 1_796_220_000)
+
+    func ends(_ text: String) -> TimeInterval? {
+        Countdown.endDate(from: text, now: now, calendar: cal).map { $0.timeIntervalSince(now).rounded() }
+    }
+
+    @Test func plainNumberIsMinutes() { #expect(ends("25") == 1500) }
+    @Test func durationsWithUnits() {
+        #expect(ends("45m") == 2700)
+        #expect(ends("1h") == 3600)
+        #expect(ends("1h30") == 5400)
+        #expect(ends("1h 30m") == 5400)
+        #expect(ends("90s") == 90)
+    }
+
+    @Test func clockTimesLaterToday() {
+        #expect(ends("3pm") == 3600)
+        #expect(ends("3:15pm") == 4500)
+        #expect(ends("15:30") == 5400)
+        #expect(ends("2:30 PM") == 1800)
+    }
+
+    @Test func pastClockTimeMeansTomorrow() {
+        #expect(ends("9am") == 68400)
+        #expect(ends("12am") == 36000)
+    }
+
+    @Test func rejectsNonsense() {
+        #expect(ends("") == nil)
+        #expect(ends("soon") == nil)
+        #expect(ends("0") == nil)
+        #expect(ends("13pm") == nil)
+        #expect(ends("10:75") == nil)
+    }
+
+    @Test func formatsTheCountdown() {
+        #expect(Countdown.clock(245) == "4:05")
+        #expect(Countdown.clock(3723) == "1:02:03")
+        #expect(Countdown.clock(0.2) == "0:01")
+        #expect(Countdown.clock(-5) == "0:00")
+        #expect(Countdown.short(45) == "45s")
+        #expect(Countdown.short(61) == "2m")
+        #expect(Countdown.short(3900) == "1h 5m")
+        #expect(Countdown.short(7200) == "2h")
+    }
+}
