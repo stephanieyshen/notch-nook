@@ -34,7 +34,12 @@ final class FocusTimer: ObservableObject {
     func startFromDraft() { start(when: draftWhen.isEmpty ? "25m" : draftWhen) }
 
     func start(when text: String) {
-        guard let end = Countdown.endDate(from: text, now: Date()) else { draftInvalid = true; return }
+        guard let end = Countdown.endDate(from: text, now: Date()) else {
+            trace("timer: couldn't read '%@'", text)
+            draftInvalid = true
+            return
+        }
+        trace("timer: started '%@' until %@", draftTask, end.description)
         let name = draftTask.trimmingCharacters(in: .whitespaces)
         task = name.isEmpty ? nil : name
         startedAt = Date()

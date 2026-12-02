@@ -58,6 +58,11 @@ struct TimerCard: View {
                       onSubmit: timer.startFromDraft)
                 Pill(title: "Start", prominent: true, action: timer.startFromDraft)
             }
+            if timer.draftInvalid {
+                Text("couldn't read that time. try 25, 10 min, 1h30 or 3:15pm")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Ink.peach)
+            }
         }
         .onChange(of: timer.draftWhen) { _, _ in timer.draftInvalid = false }
     }
@@ -154,6 +159,20 @@ struct TimerEars: View {
             .shadow(color: (warm ? Ink.peach : Ink.paleBlue).opacity(timer.isRinging ? 0.6 * pulse : 0.25), radius: 4)
             .opacity(pulse)
             .frame(height: height)
+            // How much of the time has passed, as a soft line along the bottom edge.
+            .overlay(alignment: .bottom) {
+                let total = max(1, (timer.endsAt ?? ctx.date).timeIntervalSince(timer.startedAt ?? ctx.date))
+                let done = timer.isRinging ? 1 : min(1, max(0, 1 - remaining / total))
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(warm ? Ink.peach : Ink.paleBlue)
+                        .frame(width: max(2, (geo.size.width - 24) * done), height: 2)
+                        .shadow(color: (warm ? Ink.peach : Ink.paleBlue).opacity(0.6), radius: 3)
+                        .padding(.leading, 12)
+                }
+                .frame(height: 2)
+                .padding(.bottom, 2)
+            }
         }
         .allowsHitTesting(false)
     }

@@ -2,9 +2,8 @@ import AppKit
 @preconcurrency import AVFoundation
 import SwiftUI
 
-/// The front camera as a mirror. The session is set up at launch (so opening the tab only has to
-/// start it) and keeps running for a little while after you leave the tab, so flipping back is
-/// instant. Session work happens on its own queue.
+/// The front camera as a mirror. The session is set up at launch so opening the tab only has to
+/// start it, and it stops the moment the mirror is hidden. Session work happens on its own queue.
 @MainActor
 final class CameraMirror: ObservableObject {
     enum Status { case off, starting, running, denied, noCamera }
@@ -16,9 +15,6 @@ final class CameraMirror: ObservableObject {
     private let queue = DispatchQueue(label: "NotchNook.camera")
     private var configured = false
     private var wanted = false
-    private var stopWork: DispatchWorkItem?
-    /// How long the camera stays on after the mirror is hidden.
-    private static let keepWarm: TimeInterval = 20
 
     init() {
         previewLayer = AVCaptureVideoPreviewLayer(session: session)
@@ -29,17 +25,10 @@ final class CameraMirror: ObservableObject {
     func setActive(_ on: Bool) {
         guard on != wanted else { return }
         wanted = on
-        stopWork?.cancel()
         if !on {
+            status = .off
             let session = session
-            let queue = queue
-            let work = DispatchWorkItem { [weak self] in
-                guard self?.wanted == false else { return }
-                self?.status = .off
-                queue.async { if session.isRunning { session.stopRunning() } }
-            }
-            stopWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.keepWarm, execute: work)
+            queue.async { if session.isRunning { session.stopRunning() } }
             return
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {

@@ -174,6 +174,22 @@ import Testing
         #expect(ends("2:30 PM") == 1800)
     }
 
+    @Test func naturalWording() {
+        #expect(ends("5 min") == 300)
+        #expect(ends("10 minutes") == 600)
+        #expect(ends("1 hour 30 minutes") == 5400)
+        #expect(ends("2 hrs") == 7200)
+        #expect(ends("in 10") == 600)
+        #expect(ends("at 3pm") == 3600)
+        #expect(ends("3 p.m.") == 3600)
+    }
+
+    @Test func clockWithoutAmPmPicksTheNextOne() {
+        #expect(ends("3:15") == 4500)    // 3:15 pm today, not 3:15 am tomorrow
+        #expect(ends("at 4") == 7200)
+        #expect(ends("11:00") == 32400)  // 11 am already passed; 11 pm is next
+    }
+
     @Test func pastClockTimeMeansTomorrow() {
         #expect(ends("9am") == 68400)
         #expect(ends("12am") == 36000)

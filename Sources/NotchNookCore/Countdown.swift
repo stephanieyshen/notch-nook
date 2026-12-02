@@ -2,13 +2,24 @@ import Foundation
 
 /// Turning what you type into an end time, and the countdown into text.
 public enum Countdown {
-    /// When the timer should go off, from text like "25" (minutes), "45m", "1h", "1h30",
-    /// "90s", "3pm", "3:15pm" or "15:30" (the next time the clock reads that). Nil if unreadable.
+    /// When the timer should go off, from text like "25" (minutes), "45m", "5 min", "1h", "1h30",
+    /// "1 hour 30 minutes", "90s", "in 10", "3pm", "3:15pm", "15:30" or "at 4" (the next time the
+    /// clock reads that). Nil if unreadable.
     public static func endDate(from text: String, now: Date, calendar: Calendar = .current) -> Date? {
-        let s = text.lowercased().replacingOccurrences(of: " ", with: "")
+        var s = text.lowercased()
+            .replacingOccurrences(of: "a.m.", with: "am").replacingOccurrences(of: "p.m.", with: "pm")
+            .replacingOccurrences(of: " ", with: "")
+        var isClock = false
+        if s.hasPrefix("in") { s.removeFirst(2) }
+        else if s.hasPrefix("at") { s.removeFirst(2); isClock = true }
         guard !s.isEmpty else { return nil }
-        if s.contains(":") || s.hasSuffix("am") || s.hasSuffix("pm") {
+        if isClock || s.contains(":") || s.hasSuffix("am") || s.hasSuffix("pm") {
             return clockTime(s, now: now, calendar: calendar)
+        }
+        for (words, unit) in [(["hours", "hour", "hrs", "hr"], "h"),
+                              (["minutes", "minute", "mins", "min"], "m"),
+                              (["seconds", "second", "secs", "sec"], "s")] {
+            for w in words { s = s.replacingOccurrences(of: w, with: unit) }
         }
         return duration(s).map { now.addingTimeInterval($0) }
     }
@@ -49,18 +60,24 @@ public enum Countdown {
         let parts = body.split(separator: ":", omittingEmptySubsequences: false)
         guard (1...2).contains(parts.count), let h = Int(parts[0]),
               let m = parts.count == 2 ? Int(parts[1]) : 0, (0..<60).contains(m) else { return nil }
-        var hour = h
+        let hours: [Int]
         switch meridiem {
-        case "am": guard (1...12).contains(h) else { return nil }; hour = h % 12
-        case "pm": guard (1...12).contains(h) else { return nil }; hour = h % 12 + 12
-        default: guard (0..<24).contains(h) else { return nil }
+        case "am": guard (1...12).contains(h) else { return nil }; hours = [h % 12]
+        case "pm": guard (1...12).contains(h) else { return nil }; hours = [h % 12 + 12]
+        default:
+            guard (0..<24).contains(h) else { return nil }
+            // "3:15" with no am/pm: whichever 3:15 comes next.
+            hours = (1...12).contains(h) ? [h % 12, h % 12 + 12] : [h]
         }
-        var parts24 = calendar.dateComponents([.year, .month, .day], from: now)
-        parts24.hour = hour
-        parts24.minute = m
-        guard var date = calendar.date(from: parts24) else { return nil }
-        if date <= now { date = calendar.date(byAdding: .day, value: 1, to: date) ?? date }
-        return date
+        let dates: [Date] = hours.compactMap { hour in
+            var parts = calendar.dateComponents([.year, .month, .day], from: now)
+            parts.hour = hour
+            parts.minute = m
+            guard var date = calendar.date(from: parts) else { return nil }
+            if date <= now { date = calendar.date(byAdding: .day, value: 1, to: date) ?? date }
+            return date
+        }
+        return dates.min()
     }
 
     /// "4:05", "12:00", "1:02:03". Rounds up so it reads 0:00 only when time's up.
