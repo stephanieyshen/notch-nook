@@ -42,19 +42,11 @@ final class AirPodsControl: ObservableObject {
         mode = nil
     }
 
-    private let link = AirPodsLink()
-
     func set(_ newMode: ListeningMode) {
         problem = nil
         let previous = mode
         mode = newMode   // optimistic
-        guard let device else { viaSoundPanel(newMode, previous: previous); return }
-        // Try talking to the AirPods directly (instant, no panel); fall back to the Sound panel.
-        link.onMode = { [weak self] raw in self?.mode = ListeningMode(rawValue: raw) }
-        link.set(newMode.rawValue, on: device) { [weak self] ok in
-            if ok { trace("switched to %@ directly", newMode.name) }
-            else { self?.viaSoundPanel(newMode, previous: previous) }
-        }
+        viaSoundPanel(newMode, previous: previous)
     }
 
     private func viaSoundPanel(_ newMode: ListeningMode, previous: ListeningMode?) {

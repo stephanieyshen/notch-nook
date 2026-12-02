@@ -148,22 +148,3 @@ import Testing
     }
 }
 
-@Suite struct AACPTests {
-    @Test func buildsTheListeningModeCommand() {
-        #expect(AACP.setListeningMode(4) == [0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, 0x04, 0x00, 0x00, 0x00])
-    }
-
-    @Test func readsTheModeTheAirPodsReport() {
-        #expect(AACP.listeningMode(in: [0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, 0x03, 0x00, 0x00, 0x00]) == 3)
-    }
-
-    @Test func ignoresOtherPackets() {
-        #expect(AACP.listeningMode(in: [0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0C, 0x01, 0x00]) == nil)
-        #expect(AACP.listeningMode(in: AACP.handshake) == nil)
-        #expect(AACP.listeningMode(in: [0x04, 0x00]) == nil)
-    }
-
-    @Test func modeValuesMatchListeningMode() {
-        #expect(ListeningMode(rawValue: Int(AACP.setListeningMode(UInt8(ListeningMode.adaptive.rawValue))[7])) == .adaptive)
-    }
-}
