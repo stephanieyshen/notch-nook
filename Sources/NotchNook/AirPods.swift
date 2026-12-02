@@ -32,9 +32,8 @@ final class AirPodsControl: ObservableObject {
             device = d
             name = d.name
             modes = available
-            let raw = Self.int(d, "listeningMode")
-            mode = raw.flatMap(ListeningMode.init(rawValue:))
-            trace("%@: listeningMode raw=%@", d.name ?? "?", raw.map(String.init) ?? "unreadable")
+            // Often reads 0 on newer macOS; keep the mode the AirPods last reported then.
+            if let read = Self.int(d, "listeningMode").flatMap(ListeningMode.init(rawValue:)) { mode = read }
             return
         }
         device = nil
@@ -43,16 +42,27 @@ final class AirPodsControl: ObservableObject {
         mode = nil
     }
 
+    private let link = AirPodsLink()
+
     func set(_ newMode: ListeningMode) {
         problem = nil
-        let trusted = ControlCenterSound.isTrusted(prompt: true)
-        trace("switch to %@ (accessibility trusted=%d)", newMode.name, trusted ? 1 : 0)
-        guard trusted else {
+        let previous = mode
+        mode = newMode   // optimistic
+        guard let device else { viaSoundPanel(newMode, previous: previous); return }
+        // Try talking to the AirPods directly (instant, no panel); fall back to the Sound panel.
+        link.onMode = { [weak self] raw in self?.mode = ListeningMode(rawValue: raw) }
+        link.set(newMode.rawValue, on: device) { [weak self] ok in
+            if ok { trace("switched to %@ directly", newMode.name) }
+            else { self?.viaSoundPanel(newMode, previous: previous) }
+        }
+    }
+
+    private func viaSoundPanel(_ newMode: ListeningMode, previous: ListeningMode?) {
+        guard ControlCenterSound.isTrusted(prompt: true) else {
+            mode = previous
             problem = "Allow Notch Nook in Accessibility to switch modes"
             return
         }
-        let previous = mode
-        mode = newMode   // optimistic
         Self.queue.async {
             let ok = ControlCenterSound.press(mode: newMode.name)
             DispatchQueue.main.async {
@@ -77,104 +87,99 @@ final class AirPodsControl: ObservableObject {
     }
 }
 
-/// Opens Control Center's Sound menu-bar panel, presses the named listening mode, closes it.
-/// Blocking; call off the main thread.
+/// Opens the Sound menu-bar panel, presses the named listening mode, closes it.
+/// Blocking; call off the main thread (always on AirPodsControl's queue, so the cache is safe).
 enum ControlCenterSound {
     static func isTrusted(prompt: Bool) -> Bool {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         return AXIsProcessTrustedWithOptions([key: prompt] as CFDictionary)
     }
 
-    static func press(mode name: String) -> Bool {
-        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first?.processIdentifier
-        else { trace("Control Center process not found"); return false }
-        let app = AXUIElementCreateApplication(pid)
-        // The Sound icon used to belong to Control Center; on newer macOS the menu-bar extras can
-        // live in another process, so check Control Center first, then every other running app.
-        var sound: AXUIElement?
-        var soundOwner = app
-        var seen: [String] = []
-        let others = NSWorkspace.shared.runningApplications.filter { $0.processIdentifier != pid }
-        for candidate in [pid] + others.map(\.processIdentifier) {
-            let owner = AXUIElementCreateApplication(candidate)
-            AXUIElementSetMessagingTimeout(owner, 0.3)
-            var items: [AXUIElement] = []
-            if let extras: AXUIElement = attr(owner, "AXExtrasMenuBar") {
-                // MenuBarAgent wraps each icon in an AXGroup; look inside the groups too.
-                let top: [AXUIElement] = attr(extras, kAXChildrenAttribute) ?? []
-                items = top.flatMap { [$0] + menuBarItems(in: $0, depth: 1) }
-            }
-            if candidate == pid && items.isEmpty { items = menuBarItems(in: owner, depth: 0) }
-            if !items.isEmpty {
-                let who = NSRunningApplication(processIdentifier: candidate)?.bundleIdentifier ?? "pid \(candidate)"
-                seen.append(who + ": " + items.map(describe).joined(separator: " | "))
-                if let extras: AXUIElement = attr(owner, "AXExtrasMenuBar") { seen.append(dump(extras, depth: 0, maxDepth: 4)) }
-            }
-            let isItem = { (e: AXUIElement) in (attr(e, kAXRoleAttribute) as String?) == "AXMenuBarItem" }
-            if let hit = items.first(where: { isItem($0) && isSoundItem($0) }) ?? items.first(where: { isSoundItem($0) }) {
-                sound = hit
-                soundOwner = owner
-                trace("Sound item is in %@", NSRunningApplication(processIdentifier: candidate)?.bundleIdentifier ?? "pid \(candidate)")
-                break
-            }
-        }
-        guard let sound else {
-            trace("Sound item not found. Menu-bar extras seen:\n%@", seen.joined(separator: "\n"))
-            return false
-        }
-        trace("found Sound item: %@", describe(sound))
-        AXUIElementPerformAction(sound, kAXPressAction as CFString)
-        defer { AXUIElementPerformAction(sound, kAXPressAction as CFString) }   // close the panel again
+    /// The Sound menu-bar item, found once (scanning every app is the slow part).
+    nonisolated(unsafe) private static var soundItem: AXUIElement?
 
-        // The panel takes a moment to appear and fill in.
+    static func press(mode name: String) -> Bool {
+        let start = Date()
+        func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
+
+        if soundItem.map({ (attr($0, kAXRoleAttribute) as String?) == nil }) ?? true { soundItem = findSoundItem() }
+        guard let sound = soundItem else { trace("Sound menu-bar item not found; is Sound shown in the menu bar?"); return false }
+
+        AXUIElementPerformAction(sound, kAXPressAction as CFString)
+        defer { AXUIElementPerformAction(sound, kAXPressAction as CFString) }   // close the panel
+
+        var expanded = false
         let deadline = Date().addingTimeInterval(2)
         while Date() < deadline {
-            let windows: [AXUIElement] = (attr(soundOwner, kAXWindowsAttribute) ?? [])
-                + (soundOwner == app ? [] : attr(app, kAXWindowsAttribute) ?? [])
-            for w in windows {
-                if let target = find(name, in: w, depth: 0) {
-                    let result = AXUIElementPerformAction(target, kAXPressAction as CFString)
-                    trace("pressed %@ -> AXError %d. Panel: %@", describe(target), result.rawValue, dump(w, depth: 0))
+            if let rows = panelRows(under: sound) {
+                let titled = rows.map { SoundPanel.Row(role: attr($0, kAXRoleAttribute) ?? "", title: label($0)) }
+                if let i = SoundPanel.modeIndex(name, in: titled) {
+                    let result = AXUIElementPerformAction(rows[i], kAXPressAction as CFString)
+                    trace("switched to %@ in %d ms (AXError %d)", name, ms(), result.rawValue)
                     return result == .success
                 }
+                // AirPods row collapsed: its disclosure triangle reveals the modes.
+                if !expanded, let triangle = rows.first(where: {
+                    (attr($0, kAXRoleAttribute) as String?) == "AXDisclosureTriangle"
+                        && (attr($0, "AXIdentifier") as String? ?? "").localizedCaseInsensitiveContains("airpods") }) {
+                    AXUIElementPerformAction(triangle, kAXPressAction as CFString)
+                    expanded = true
+                }
             }
-            Thread.sleep(forTimeInterval: 0.1)
+            Thread.sleep(forTimeInterval: 0.02)
         }
-        let windows: [AXUIElement] = (attr(soundOwner, kAXWindowsAttribute) ?? [])
-            + (soundOwner == app ? [] : attr(app, kAXWindowsAttribute) ?? [])
-        trace("'%@' not found in Sound panel: %@", name, windows.map { dump($0, depth: 0) }.joined(separator: "\n"))
+        trace("'%@' not found in the Sound panel after %d ms", name, ms())
         return false
     }
 
-    /// Every AXMenuBarItem under `e`, a few levels deep.
-    private static func menuBarItems(in e: AXUIElement, depth: Int) -> [AXUIElement] {
-        guard depth < 5 else { return [] }
-        let role: String = attr(e, kAXRoleAttribute) ?? ""
-        if role == "AXMenuBarItem" { return [e] }
-        let kids: [AXUIElement] = attr(e, kAXChildrenAttribute) ?? []
-        return kids.flatMap { menuBarItems(in: $0, depth: depth + 1) }
-    }
-
-    private static func isSoundItem(_ e: AXUIElement) -> Bool {
-        let id: String = attr(e, "AXIdentifier") ?? ""
-        let desc: String = attr(e, kAXDescriptionAttribute) ?? ""
-        let title: String = attr(e, kAXTitleAttribute) ?? ""
-        return id.localizedCaseInsensitiveContains("sound") || desc.localizedCaseInsensitiveContains("sound")
-            || title.localizedCaseInsensitiveContains("sound") || desc.localizedCaseInsensitiveContains("volume")
-    }
-
-    private static func find(_ name: String, in e: AXUIElement, depth: Int) -> AXUIElement? {
-        guard depth < 14 else { return nil }
-        let role: String = attr(e, kAXRoleAttribute) ?? ""
-        if ["AXCheckBox", "AXButton", "AXRadioButton", "AXMenuItem"].contains(role),
-           [attr(e, kAXTitleAttribute), attr(e, kAXDescriptionAttribute), attr(e, "AXIdentifier")]
-               .compactMap({ $0 as String? }).contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame
-                   || $0.localizedCaseInsensitiveContains(name.replacingOccurrences(of: " ", with: "")) }) {
-            return e
+    /// Rows of the open Sound panel's scroll area (device list, listening modes, ...).
+    private static func panelRows(under sound: AXUIElement) -> [AXUIElement]? {
+        var pid: pid_t = 0
+        AXUIElementGetPid(sound, &pid)
+        let ccPid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first?.processIdentifier
+        for owner in Set([pid, ccPid ?? pid]) {
+            let windows: [AXUIElement] = attr(AXUIElementCreateApplication(owner), kAXWindowsAttribute) ?? []
+            for w in windows {
+                if let area = first(role: "AXScrollArea", in: w, depth: 0) {
+                    let rows: [AXUIElement] = attr(area, kAXChildrenAttribute) ?? []
+                    if !rows.isEmpty { return rows }
+                }
+            }
         }
-        let kids: [AXUIElement] = attr(e, kAXChildrenAttribute) ?? []
-        for k in kids { if let hit = find(name, in: k, depth: depth + 1) { return hit } }
         return nil
+    }
+
+    /// The Sound icon. Older macOS: Control Center's AXExtrasMenuBar. Newer: MenuBarAgent,
+    /// with each icon wrapped in an AXGroup.
+    private static func findSoundItem() -> AXUIElement? {
+        let preferred = ["com.apple.MenuBarAgent", "com.apple.controlcenter"]
+        let apps = NSWorkspace.shared.runningApplications.sorted {
+            (preferred.firstIndex(of: $0.bundleIdentifier ?? "") ?? 99) < (preferred.firstIndex(of: $1.bundleIdentifier ?? "") ?? 99)
+        }
+        for app in apps {
+            let owner = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(owner, 0.3)
+            guard let extras: AXUIElement = attr(owner, "AXExtrasMenuBar") else { continue }
+            let top: [AXUIElement] = attr(extras, kAXChildrenAttribute) ?? []
+            for e in top.flatMap({ [$0] + (attr($0, kAXChildrenAttribute) ?? []) })
+            where (attr(e, kAXRoleAttribute) as String?) == "AXMenuBarItem"
+                && (attr(e, "AXIdentifier") as String?) == "com.apple.menuextra.sound" {
+                return e
+            }
+        }
+        return nil
+    }
+
+    private static func first(role: String, in e: AXUIElement, depth: Int) -> AXUIElement? {
+        guard depth < 6 else { return nil }
+        if (attr(e, kAXRoleAttribute) as String?) == role { return e }
+        let kids: [AXUIElement] = attr(e, kAXChildrenAttribute) ?? []
+        for k in kids { if let hit = first(role: role, in: k, depth: depth + 1) { return hit } }
+        return nil
+    }
+
+    private static func label(_ e: AXUIElement) -> String {
+        (attr(e, kAXTitleAttribute) as String?).flatMap { $0.isEmpty ? nil : $0 } ?? attr(e, kAXDescriptionAttribute) ?? ""
     }
 
     private static func attr<T>(_ e: AXUIElement, _ name: String) -> T? {
@@ -182,21 +187,9 @@ enum ControlCenterSound {
         guard AXUIElementCopyAttributeValue(e, name as CFString, &value) == .success else { return nil }
         return value as? T
     }
-
-    private static func describe(_ e: AXUIElement) -> String {
-        let parts: [String?] = [attr(e, kAXRoleAttribute), attr(e, kAXTitleAttribute), attr(e, kAXDescriptionAttribute), attr(e, "AXIdentifier")]
-        return parts.compactMap { $0 }.joined(separator: "/")
-    }
-
-    private static func dump(_ e: AXUIElement, depth: Int, maxDepth: Int = 10) -> String {
-        guard depth < maxDepth else { return "" }
-        let kids: [AXUIElement] = attr(e, kAXChildrenAttribute) ?? []
-        return String(repeating: "  ", count: depth) + describe(e) + "\n"
-            + kids.map { dump($0, depth: depth + 1, maxDepth: maxDepth) }.joined()
-    }
 }
 
-/// Appends a line to ~/Library/Logs/NotchNook.log (and the system log) for debugging AirPods switching.
+/// Appends a line to ~/Library/Logs/NotchNook.log, for when AirPods switching misbehaves.
 func trace(_ format: String, _ args: CVarArg...) {
     let line = String(format: format, arguments: args)
     NSLog("NotchNook: %@", line)

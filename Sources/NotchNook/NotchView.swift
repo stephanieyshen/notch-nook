@@ -291,13 +291,10 @@ private final class AirPodsMenu: NSObject {
             fix.target = target
             menu.addItem(fix)
         }
-        trace("menu opened with %d modes, current %@", airPods.modes.count, airPods.mode?.name ?? "none")
-        let picked = menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-        trace("menu closed, picked=%d", picked ? 1 : 0)
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
     @objc private func pick(_ item: NSMenuItem) {
-        trace("picked %@", item.title)
         if let mode = ListeningMode(rawValue: item.tag) { airPods.set(mode) }
     }
 

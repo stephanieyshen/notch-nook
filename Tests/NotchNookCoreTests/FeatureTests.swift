@@ -124,3 +124,46 @@ import Testing
         #expect(!WaitingMarkers.isWaiting(markerDates: [now.addingTimeInterval(-WaitingMarkers.staleAfter - 1)], now: now))
     }
 }
+
+@Suite struct SoundPanelTests {
+    func row(_ role: String, _ title: String) -> SoundPanel.Row { .init(role: role, title: title) }
+    var rows: [SoundPanel.Row] {
+        [row("AXCheckBox", "MacBook Pro Speakers"), row("AXCheckBox", "AirPods Pro, 80%"),
+         row("AXHeading", "Listening Mode"), row("AXCheckBox", "Transparency"), row("AXCheckBox", "Adaptive"),
+         row("AXImage", "Circle"), row("AXCheckBox", "Noise Cancellation"),
+         row("AXHeading", "Conversation Awareness"), row("AXCheckBox", "Off"), row("AXCheckBox", "On")]
+    }
+
+    @Test func findsModesInTheListeningSection() {
+        #expect(SoundPanel.modeIndex("Adaptive", in: rows) == 4)
+        #expect(SoundPanel.modeIndex("Noise Cancellation", in: rows) == 6)
+    }
+
+    @Test func doesNotPressConversationAwarenessOff() {
+        #expect(SoundPanel.modeIndex("Off", in: rows) == nil)
+    }
+
+    @Test func collapsedRowHasNoModes() {
+        #expect(SoundPanel.modeIndex("Adaptive", in: Array(rows.prefix(2))) == nil)
+    }
+}
+
+@Suite struct AACPTests {
+    @Test func buildsTheListeningModeCommand() {
+        #expect(AACP.setListeningMode(4) == [0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, 0x04, 0x00, 0x00, 0x00])
+    }
+
+    @Test func readsTheModeTheAirPodsReport() {
+        #expect(AACP.listeningMode(in: [0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0D, 0x03, 0x00, 0x00, 0x00]) == 3)
+    }
+
+    @Test func ignoresOtherPackets() {
+        #expect(AACP.listeningMode(in: [0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0C, 0x01, 0x00]) == nil)
+        #expect(AACP.listeningMode(in: AACP.handshake) == nil)
+        #expect(AACP.listeningMode(in: [0x04, 0x00]) == nil)
+    }
+
+    @Test func modeValuesMatchListeningMode() {
+        #expect(ListeningMode(rawValue: Int(AACP.setListeningMode(UInt8(ListeningMode.adaptive.rawValue))[7])) == .adaptive)
+    }
+}
