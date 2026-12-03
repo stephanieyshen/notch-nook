@@ -12,14 +12,18 @@ final class DrawerModel: ObservableObject {
     @Published var hasHardwareNotch = false
 
     @Published var tab = Tab.music
+    /// Files are being dragged over the drawer.
+    @Published var dropTargeted = false
 
     enum Tab: CaseIterable {
-        case music, timer, mirror
+        case music, timer, shelf, mirror
         var symbol: String {
-            switch self { case .music: "music.note"; case .timer: "hourglass"; case .mirror: "person.crop.square" }
+            switch self {
+            case .music: "music.note"; case .timer: "hourglass"; case .shelf: "tray.full"; case .mirror: "person.crop.square"
+            }
         }
         var title: String {
-            switch self { case .music: "Now playing"; case .timer: "Timer"; case .mirror: "Mirror" }
+            switch self { case .music: "Now playing"; case .timer: "Timer"; case .shelf: "Shelf"; case .mirror: "Mirror" }
         }
     }
 
@@ -32,6 +36,39 @@ final class DrawerModel: ObservableObject {
     static let earWidth: CGFloat = 74
 
     static func contentHeight(for tab: Tab) -> CGFloat { tab == .mirror ? mirrorHeight : contentHeight }
+}
+
+/// The drawer's SwiftUI host, also the drop target for files dragged onto the drawer.
+/// Done in AppKit because SwiftUI's onDrop only takes file URLs; this also takes promised
+/// files and raw images.
+final class DropHostingView<Content: View>: NSHostingView<Content> {
+    var onDragChange: (@MainActor (Bool) -> Void)?
+    var onDrop: (@MainActor (NSPasteboard) -> Bool)?
+
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        registerForDraggedTypes([.fileURL, .URL, .png, .tiff]
+            + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
+    }
+
+    @MainActor required init?(coder: NSCoder) { fatalError() }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        trace("shelf: drag entered (types: %@)", (sender.draggingPasteboard.types ?? []).map(\.rawValue).joined(separator: ", "))
+        onDragChange?(true)
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { onDragChange?(false) }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { true }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onDragChange?(false)
+        return onDrop?(sender.draggingPasteboard) ?? false
+    }
 }
 
 /// Borderless panel that sits over the menu bar and never activates the app.
@@ -79,6 +116,10 @@ final class NotchController {
     let waiting = WaitingWatcher()
     let timer = FocusTimer()
     let mirror = CameraMirror()
+    let shelf = ShelfModel()
+    private var dragPoll: Timer?
+    /// The drag pasteboard's count when no button was held; a change means a drag started.
+    private var idleDragCount = NSPasteboard(name: .drag).changeCount
     private var subscriptions: Set<AnyCancellable> = []
 
     private let panel = NotchPanel()
@@ -91,14 +132,32 @@ final class NotchController {
 
     func start() {
         let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods, waiting: waiting,
-                             timer: timer, mirror: mirror)
-        panel.contentView = NSHostingView(rootView: root)
+                             timer: timer, mirror: mirror, shelf: shelf)
+        let host = DropHostingView(rootView: root)
+        host.onDragChange = { [weak self] inside in
+            guard let self else { return }
+            self.drawer.dropTargeted = inside
+            if inside && self.drawer.tab != .shelf {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { self.drawer.tab = .shelf }
+            }
+        }
+        host.onDrop = { [weak self] pasteboard in
+            self?.shelf.take(from: pasteboard, source: "drop") ?? false
+        }
+        panel.contentView = host
         reposition()
         panel.orderFrontRegardless()
         installMonitors()
         player.start()
         waiting.start()
         airPods.refresh()
+        shelf.startWatching()
+
+        // Global mouse monitors don't see drags from other apps, so poll while a button is held:
+        // a file dragged onto the notch opens the drawer on the shelf so it can be dropped there.
+        dragPoll = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkForDrag() }
+        }
 
         // The camera runs only while the mirror is on screen; the panel grows for the mirror tab.
         drawer.$isOpen.combineLatest(drawer.$tab)
@@ -106,6 +165,8 @@ final class NotchController {
                 MainActor.assumeIsolated {
                     self?.mirror.setActive(open && tab == .mirror)
                     self?.fitPanel(to: tab)
+                    // So ⌘V reaches the shelf without clicking it first; handed back on close.
+                    if open && tab == .shelf { self?.panel.makeKey() }
                 }
             }
             .store(in: &subscriptions)
@@ -171,6 +232,16 @@ final class NotchController {
             MainActor.assumeIsolated { self?.pointerMoved() }
             return event
         }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard let self, event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "v"
+            else { return event }
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard self.drawer.isOpen, self.drawer.tab == .shelf else { return false }
+                self.shelf.take(from: .general, source: "⌘V")
+                return true
+            }
+            return handled ? nil : event
+        }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.scrolled(event) }
             return event
@@ -191,11 +262,27 @@ final class NotchController {
                 closeTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated {
                         self?.closeTimer = nil
+                        // Mid-drag (e.g. pulling a file off the shelf): wait until it's let go.
+                        if NSEvent.pressedMouseButtons & 1 != 0 { self?.pointerMoved(); return }
                         self?.setOpen(false)
                     }
                 }
             }
         }
+    }
+
+    private func checkForDrag() {
+        let pasteboard = NSPasteboard(name: .drag)
+        guard NSEvent.pressedMouseButtons & 1 != 0 else { idleDragCount = pasteboard.changeCount; return }
+        // A generous zone below the notch, so the drawer opens before the drag reaches the top
+        // edge of the screen (which would open Mission Control instead).
+        let dragZone = CGRect(x: notchRect.midX - notchRect.width / 2 - 150, y: notchRect.minY - 140,
+                              width: notchRect.width + 300, height: notchRect.height + 140)
+        guard pasteboard.changeCount != idleDragCount, !drawer.isOpen,
+              dragZone.contains(NSEvent.mouseLocation) else { return }
+        trace("shelf: drag near the notch, opening")
+        drawer.tab = .shelf
+        setOpen(true)
     }
 
     /// The closed notch plus a little slack, and the timer's ears when they're showing.

@@ -214,3 +214,30 @@ import Testing
         #expect(Countdown.short(7200) == "2h")
     }
 }
+
+@Suite struct ShelfRulesTests {
+    @Test func pinsFinishedDownloads() {
+        #expect(ShelfRules.shouldPin(name: "syllabus.pdf", screenshotsOnly: false))
+        #expect(ShelfRules.shouldPin(name: "README", screenshotsOnly: false))
+    }
+
+    @Test func skipsDownloadsInProgressAndHiddenFiles() {
+        #expect(!ShelfRules.shouldPin(name: "big.zip.crdownload", screenshotsOnly: false))
+        #expect(!ShelfRules.shouldPin(name: "movie.mp4.download", screenshotsOnly: false))
+        #expect(!ShelfRules.shouldPin(name: "song.mp3.part", screenshotsOnly: false))
+        #expect(!ShelfRules.shouldPin(name: ".DS_Store", screenshotsOnly: false))
+        #expect(!ShelfRules.shouldPin(name: ".Screenshot 2026-12-03 at 9.41.02 PM.png", screenshotsOnly: true))
+    }
+
+    @Test func onTheDesktopOnlyScreenshots() {
+        #expect(ShelfRules.shouldPin(name: "Screenshot 2026-12-03 at 9.41.02 PM.png", screenshotsOnly: true))
+        #expect(ShelfRules.shouldPin(name: "Screen Recording 2026-12-03 at 9.41.02 PM.mov", screenshotsOnly: true))
+        #expect(!ShelfRules.shouldPin(name: "essay draft.docx", screenshotsOnly: true))
+    }
+
+    @Test func newestFirstWithoutDuplicates() {
+        #expect(ShelfRules.adding(["/c", "/d"], to: ["/b", "/a"], limit: 10) == ["/d", "/c", "/b", "/a"])
+        #expect(ShelfRules.adding(["/a"], to: ["/b", "/a"], limit: 10) == ["/a", "/b"])
+        #expect(ShelfRules.adding(["/x"], to: ["/b", "/a"], limit: 2) == ["/x", "/b"])
+    }
+}

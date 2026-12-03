@@ -18,6 +18,9 @@ the little icons in the drawer's top-left corner switch tabs:
 - **timer**: type what's next and when ("25", "1h30", "at 3:15pm"), and hit return. while it
   runs, the task and the time left sit right beside the notch, so you always see when you need to
   go. when it's up it glows until you hit done or snooze.
+- **shelf**: new screenshots and downloads pin themselves here, and you can drag any file onto
+  the notch (or paste a copied screenshot with ⌘V) to keep it handy. drag things back out into
+  any app, on any desktop.
 - **mirror**: your camera, flipped like a mirror, so you don't have to open facetime to check
   yourself. the camera only runs while the mirror tab is open.
 
@@ -55,4 +58,5 @@ scripts/test.sh   # tests (plain `swift test` can't find the testing plugin with
 - [x] a tiny creature that bobs to the music and naps when it stops
 - [x] timer that stays beside the notch
 - [x] mirror
+- [x] shelf for screenshots and downloads
 - [ ] have the pet do different things as you hover over it

@@ -7,7 +7,7 @@ struct TabBar: View {
     @ObservedObject var timer: FocusTimer
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(DrawerModel.Tab.allCases, id: \.self) { tab in
                 Button {
                     withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { drawer.tab = tab }
@@ -15,7 +15,7 @@ struct TabBar: View {
                     Image(systemName: tab.symbol)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(tab == drawer.tab ? Color.white : Color.white.opacity(0.4))
-                        .frame(width: 26, height: 20)
+                        .frame(width: 23, height: 20)
                         .background(Capsule().fill(Color.white.opacity(tab == drawer.tab ? 0.12 : 0)))
                         .overlay(alignment: .topTrailing) {
                             // A little dot on the timer tab while one is running elsewhere.
