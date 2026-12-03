@@ -117,6 +117,8 @@ final class NotchController {
     let timer = FocusTimer()
     let mirror = CameraMirror()
     let shelf = ShelfModel()
+    let overview = Overview()
+    private let overviewPanel = OverviewPanel()
     private var dragPoll: Timer?
     /// The drag pasteboard's count when no button was held; a change means a drag started.
     private var idleDragCount = NSPasteboard(name: .drag).changeCount
@@ -152,6 +154,7 @@ final class NotchController {
         waiting.start()
         airPods.refresh()
         shelf.startWatching()
+        startOverview()
 
         // Global mouse monitors don't see drags from other apps, so poll while a button is held:
         // a file dragged onto the notch opens the drawer on the shelf so it can be dropped there.
@@ -170,6 +173,47 @@ final class NotchController {
                 }
             }
             .store(in: &subscriptions)
+    }
+
+    // MARK: - Overview
+
+    /// A three-finger swipe up shows every desktop; down (or esc, or a click outside) tucks it away.
+    private func startOverview() {
+        overviewPanel.contentView = NSHostingView(rootView: OverviewView(overview: overview, timer: timer))
+        overview.onShowChange = { [weak self] shown in self?.overviewShown(shown) }
+        Multitouch.start { [weak self] direction in
+            guard let self else { return }
+            switch direction {
+            case .up: if !self.overview.isShown { self.overview.show() }
+            case .down: self.overview.hide()
+            }
+        }
+        // Moving to another space or app some other way puts it away too.
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.overview.hide() }
+            }
+        }
+    }
+
+    private func overviewShown(_ shown: Bool) {
+        if shown {
+            setOpen(false)
+            let mouse = NSEvent.mouseLocation
+            let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+            if let screen { overviewPanel.setFrame(screen.frame, display: true) }
+            overviewPanel.orderFrontRegardless()
+            overviewPanel.makeKey()   // for esc
+            trace("overview: %d spaces, %d windows: %@", overview.spaces.count, overview.windowCount,
+                  overview.spaces.map { "\($0.name)[\($0.windows.map { $0.title ?? $0.app }.joined(separator: ", "))]" }.joined(separator: " "))
+        } else {
+            // Let it fade out first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                guard let self, !self.overview.isShown else { return }
+                self.overviewPanel.orderOut(nil)
+            }
+        }
     }
 
     private var panelHeight: CGFloat = 0
@@ -231,6 +275,15 @@ final class NotchController {
         if let m = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.pointerMoved() }
             return event
+        }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard let self, event.keyCode == 53 else { return event }   // esc
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard self.overview.isShown else { return false }
+                self.overview.hide()
+                return true
+            }
+            return handled ? nil : event
         }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
             guard let self, event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "v"

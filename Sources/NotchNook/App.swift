@@ -38,8 +38,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Notch Nook")
         let menu = NSMenu()
+        let overview = NSMenuItem(title: "Show Desktops", action: #selector(showOverview), keyEquivalent: "")
+        overview.target = self
+        menu.addItem(overview)
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Notch Nook", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
     }
+
+    @objc private func showOverview() { controller?.overview.show() }
 }

@@ -1,0 +1,320 @@
+import AppKit
+import SwiftUI
+import NotchNookCore
+
+/// A full-screen, see-through panel for the overview. Floats over every space and full-screen app.
+final class OverviewPanel: NSPanel {
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .popUpMenu
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        hidesOnDeactivate = false
+        animationBehavior = .none
+    }
+
+    override var canBecomeKey: Bool { true }
+    override func noResponder(for eventSelector: Selector) {}
+}
+
+/// Frosted glass behind the overview.
+struct Frost: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.appearance = NSAppearance(named: .darkAqua)
+        return v
+    }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+struct OverviewView: View {
+    @ObservedObject var overview: Overview
+    @ObservedObject var timer: FocusTimer
+
+    var body: some View {
+        ZStack {
+            // Click anywhere empty to tuck it away.
+            backdrop
+                .contentShape(Rectangle())
+                .onTapGesture { overview.hide() }
+            VStack(alignment: .leading, spacing: 26) {
+                header
+                if overview.spaces.isEmpty {
+                    Text("couldn't see your desktops")
+                        .font(Storybook.font(16).italic())
+                        .foregroundStyle(.white.opacity(0.6))
+                } else {
+                    cards
+                }
+                footer
+            }
+            .padding(.horizontal, 56)
+            .padding(.top, 70)
+            .padding(.bottom, 40)
+        }
+        .opacity(overview.isShown ? 1 : 0)
+        .scaleEffect(overview.isShown ? 1 : 1.03)
+        .animation(.easeOut(duration: 0.22), value: overview.isShown)
+    }
+
+    private var backdrop: some View {
+        ZStack {
+            Frost().opacity(0.92)
+            LinearGradient(colors: [Ink.navy.opacity(0.55), Ink.periwinkle.opacity(0.28), Ink.lilac.opacity(0.22)],
+                           startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [Ink.lilac.opacity(0.25), .clear], center: .bottomTrailing, startRadius: 40, endRadius: 700)
+            RadialGradient(colors: [Ink.paleBlue.opacity(0.18), .clear], center: .topLeading, startRadius: 40, endRadius: 600)
+            if overview.isShown { DreamyBackdrop(tint: Ink.lilac) }
+        }
+        .ignoresSafeArea()
+    }
+
+    private var header: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            VStack(alignment: .leading, spacing: 6) {
+                Text(ctx.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                    .font(Storybook.font(34, .light))
+                    .foregroundStyle(.white.opacity(0.92))
+                HStack(spacing: 14) {
+                    Text(summary)
+                        .font(Storybook.font(14).italic())
+                        .foregroundStyle(Ink.paleBlue.opacity(0.75))
+                    if let end = timer.endsAt, !timer.isRinging {
+                        Label("\(timer.task ?? "timer") · \(Countdown.short(end.timeIntervalSince(ctx.date))) left",
+                              systemImage: "hourglass")
+                            .font(Storybook.font(13))
+                            .foregroundStyle(Ink.lilac)
+                            .padding(.horizontal, 10).padding(.vertical, 3)
+                            .background(Capsule().fill(Ink.lilac.opacity(0.12)))
+                    }
+                }
+            }
+        }
+    }
+
+    private var summary: String {
+        let d = overview.spaces.count, w = overview.windowCount, t = overview.tabCount
+        var parts = ["\(d) \(d == 1 ? "desktop" : "desktops")", "\(w) \(w == 1 ? "window" : "windows")"]
+        if t > 0 { parts.append("\(t) \(t == 1 ? "tab" : "tabs")") }
+        return parts.joined(separator: " · ")
+    }
+
+    private var cards: some View {
+        GeometryReader { geo in
+            let n = CGFloat(max(1, overview.spaces.count))
+            let width = min(330, max(230, (geo.size.width - 18 * (n - 1)) / n))
+            ScrollView([.horizontal, .vertical], showsIndicators: false) {
+                HStack(alignment: .top, spacing: 18) {
+                    ForEach(overview.spaces) { space in
+                        SpaceCard(space: space, overview: overview)
+                            .frame(width: width)
+                    }
+                }
+                .padding(.top, 34)   // room for the pets sitting on the current card
+                .padding(.bottom, 20)
+                .frame(minWidth: geo.size.width, alignment: .leading)
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 14) {
+            Text("swipe down, press esc or click outside to tuck it away")
+                .font(Storybook.font(12).italic())
+                .foregroundStyle(.white.opacity(0.4))
+            if !overview.canReadTitles {
+                Button { overview.askForTitles() } label: {
+                    Text("show window names")
+                        .font(Storybook.font(12))
+                        .foregroundStyle(Ink.navy)
+                        .padding(.horizontal, 11).padding(.vertical, 4)
+                        .background(Capsule().fill(Ink.paleBlue.opacity(0.85)))
+                }
+                .buttonStyle(.plain)
+                .help("Needs Screen & System Audio Recording permission, only to read window titles")
+            }
+        }
+    }
+}
+
+/// One desktop: its name, then its windows (Chrome windows list their tabs).
+struct SpaceCard: View {
+    let space: OverviewSpace
+    @ObservedObject var overview: Overview
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { overview.go(to: space) } label: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(space.name)
+                        .font(Storybook.font(19))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                    if space.isCurrent {
+                        Text("you are here")
+                            .font(Storybook.font(11).italic())
+                            .foregroundStyle(Ink.lilac)
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(space.isCurrent ? "" : "Go to \(space.name)")
+
+            if space.windows.isEmpty {
+                Text("nothing here yet")
+                    .font(Storybook.font(13).italic())
+                    .foregroundStyle(.white.opacity(0.35))
+                    .padding(.top, 4)
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(space.windows) { window in
+                        WindowRow(window: window, overview: overview)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(minHeight: 160, alignment: .top)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color.white.opacity(space.isCurrent ? 0.09 : 0.05))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(space.isCurrent ? Ink.lilac.opacity(0.55) : Ink.paleBlue.opacity(0.14), lineWidth: 1)
+        )
+        .shadow(color: space.isCurrent ? Ink.lilac.opacity(0.25) : .clear, radius: 18)
+        .overlay(alignment: .topTrailing) {
+            if space.isCurrent {
+                SittingPets(overview: overview).offset(x: -18, y: -33)
+            }
+        }
+    }
+}
+
+struct WindowRow: View {
+    let window: OverviewWindow
+    @ObservedObject var overview: Overview
+
+    private static let shownTabs = 6
+
+    var body: some View {
+        let tabs = overview.tabs[window.id] ?? []
+        let open = overview.expanded.contains(window.id)
+        VStack(alignment: .leading, spacing: 1) {
+            row(id: "w\(window.id)", action: { overview.focus(window) }) {
+                HStack(spacing: 9) {
+                    Image(nsImage: Self.icon(for: window.pid))
+                        .resizable().frame(width: 20, height: 20)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(window.title ?? tabs.first(where: \.isActive)?.title ?? window.app)
+                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.88))
+                            .lineLimit(1)
+                        if window.title != nil || !tabs.isEmpty {
+                            Text(tabs.isEmpty ? window.app : "\(window.app) · \(tabs.count) \(tabs.count == 1 ? "tab" : "tabs")")
+                                .font(.system(size: 10.5, design: .rounded))
+                                .foregroundStyle(Ink.paleBlue.opacity(0.55))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            ForEach(open ? tabs : Array(tabs.prefix(Self.shownTabs))) { tab in
+                tabRow(tab)
+            }
+            if tabs.count > Self.shownTabs {
+                Button {
+                    if open { overview.expanded.remove(window.id) } else { overview.expanded.insert(window.id) }
+                } label: {
+                    Text(open ? "fewer" : "\(tabs.count - Self.shownTabs) more…")
+                        .font(Storybook.font(11.5).italic())
+                        .foregroundStyle(Ink.lilac.opacity(0.85))
+                        .padding(.leading, 38).padding(.vertical, 2)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func tabRow(_ tab: BrowserTab) -> some View {
+        let key = "t\(window.id).\(tab.index)"
+        return row(id: key, action: { overview.focus(window, tab: tab) }) {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(tab.isActive ? Ink.lilac : Ink.paleBlue.opacity(0.35))
+                    .frame(width: 5, height: 5)
+                Text(tab.title.isEmpty ? tab.host : tab.title)
+                    .font(.system(size: 11.5, design: .rounded))
+                    .foregroundStyle(.white.opacity(tab.isActive ? 0.85 : 0.65))
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                if overview.hovered == key {
+                    Button { overview.close(tab, in: window) } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Ink.paleBlue.opacity(0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Close tab")
+                }
+            }
+            .padding(.leading, 30)
+            .help(tab.host)
+        }
+    }
+
+    /// A row that lights up under the pointer and does `action` when clicked.
+    private func row<Content: View>(id: String, action: @escaping () -> Void, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.white.opacity(overview.hovered == id ? 0.1 : 0)))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .onHover { inside in
+                if inside { overview.hovered = id } else if overview.hovered == id { overview.hovered = nil }
+            }
+    }
+
+    private static func icon(for pid: pid_t) -> NSImage {
+        NSRunningApplication(processIdentifier: pid)?.icon ?? NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil) ?? NSImage()
+    }
+}
+
+/// The pets perched on the current desktop's card. Click them for a hop.
+struct SittingPets: View {
+    @ObservedObject var overview: Overview
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+            let time = ctx.date.timeIntervalSinceReferenceDate
+            let poked = overview.pokedAt.map { ctx.date.timeIntervalSince($0) } ?? .infinity
+            let mood: CreatureMood = poked < 1.6 ? .happy : .idle
+            Canvas { g, size in
+                func hop(_ delay: Double, _ height: Double) -> Double {
+                    let p = (poked - delay) / 0.45
+                    return (0..<1).contains(p) ? sin(p * .pi) * height : 0
+                }
+                let feet = size.height - 1
+                FriendPainter(mood: mood, lift: hop(0.1, 9), t: time).paint(&g, center: CGPoint(x: size.width - 40, y: feet))
+                PetPainter(mood: mood, lift: hop(0, 12), t: time).paint(&g, center: CGPoint(x: size.width - 16, y: feet))
+            }
+        }
+        .frame(width: 64, height: 40)
+        .scaleEffect(1.3, anchor: .bottom)
+        .contentShape(Rectangle().inset(by: 6).offset(y: 8))
+        .onTapGesture { overview.poke() }
+        .help("boop")
+    }
+}

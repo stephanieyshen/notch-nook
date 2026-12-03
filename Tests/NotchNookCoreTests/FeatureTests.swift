@@ -241,3 +241,64 @@ import Testing
         #expect(ShelfRules.adding(["/x"], to: ["/b", "/a"], limit: 2) == ["/x", "/b"])
     }
 }
+
+@Suite struct ThreeFingerSwipeTests {
+    /// Three fingers land at y0 and slide to each y in `path`; returns what fired.
+    func run(_ path: [Double], x: [Double]? = nil, y0: Double = 0.4) -> [ThreeFingerSwipe.Direction] {
+        var d = ThreeFingerSwipe()
+        var out: [ThreeFingerSwipe.Direction] = []
+        _ = d.feed(fingers: 1, x: 0.5, y: y0)
+        _ = d.feed(fingers: 2, x: 0.5, y: y0)
+        _ = d.feed(fingers: 3, x: 0.5, y: y0)
+        for (i, y) in path.enumerated() {
+            if let hit = d.feed(fingers: 3, x: x?[i] ?? 0.5, y: y) { out.append(hit) }
+        }
+        return out
+    }
+
+    @Test func upFiresOnce() { #expect(run([0.45, 0.52, 0.6, 0.7]) == [.up]) }
+    @Test func downFires() { #expect(run([0.35, 0.25]) == [.down]) }
+    @Test func shortMoveIgnored() { #expect(run([0.43, 0.46]) == []) }
+    @Test func sidewaysIgnored() { #expect(run([0.45, 0.52], x: [0.6, 0.8]) == []) }
+
+    @Test func fourFingersSpoil() {
+        var d = ThreeFingerSwipe()
+        _ = d.feed(fingers: 3, x: 0.5, y: 0.4)
+        _ = d.feed(fingers: 4, x: 0.5, y: 0.4)
+        let hit = d.feed(fingers: 3, x: 0.5, y: 0.7)
+        #expect(hit == nil)
+    }
+
+    @Test func rearmsAfterLift() {
+        var d = ThreeFingerSwipe()
+        _ = d.feed(fingers: 3, x: 0.5, y: 0.4)
+        let first = d.feed(fingers: 3, x: 0.5, y: 0.6)
+        _ = d.feed(fingers: 0, x: 0, y: 0)
+        _ = d.feed(fingers: 3, x: 0.5, y: 0.6)
+        let second = d.feed(fingers: 3, x: 0.5, y: 0.4)
+        #expect(first == .up)
+        #expect(second == .down)
+    }
+}
+
+@Suite struct DesktopsTests {
+    @Test func namesSkipFullScreen() {
+        let spaces = [Desktops.Space(id: 1, isFullScreen: false), Desktops.Space(id: 9, isFullScreen: true),
+                      Desktops.Space(id: 4, isFullScreen: false)]
+        let names = Desktops.names(for: spaces) { $0 == 9 ? "Google Chrome" : nil }
+        #expect(names == ["Desktop 1", "Google Chrome", "Desktop 2"])
+    }
+
+    @Test func steps() {
+        #expect(Desktops.steps(from: 4, to: 1, in: [1, 9, 4, 7]) == -2)
+        #expect(Desktops.steps(from: 1, to: 7, in: [1, 9, 4, 7]) == 3)
+        #expect(Desktops.steps(from: 1, to: 2, in: [1, 9]) == nil)
+    }
+
+    @Test func matchByFrameThenTitle() {
+        let full = [0, 0, 1512, 945]
+        let screen: [(frame: [Int], title: String?)] = [(full, "Mail"), (full, "Docs"), ([10, 10, 800, 600], nil)]
+        let browser: [(frame: [Int], title: String)] = [(full, "Docs"), ([10, 10, 800, 600], "News"), (full, "Mail")]
+        #expect(Desktops.match(browser: browser, screen: screen) == [1, 2, 0])
+    }
+}

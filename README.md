@@ -24,6 +24,12 @@ the little icons in the drawer's top-left corner switch tabs:
 - **mirror**: your camera, flipped like a mirror, so you don't have to open facetime to check
   yourself. the camera only runs while the mirror tab is open.
 
+swipe up with three fingers anywhere for **desktops**: a see-through overview of every desktop,
+its windows and your chrome tabs, with the pets sitting on the one you're on. click a window or
+tab to jump there, hover a tab for × to close it. swipe down or press esc to put it away. (set
+mission control to four fingers in system settings > trackpad > more gestures so they don't both
+open.) it's also in the ♪ menu.
+
 on macs without a notch it shows a small black pill at the top of the screen instead.
 
 it's early and probably a bit buggy, so heads up.
@@ -59,4 +65,5 @@ scripts/test.sh   # tests (plain `swift test` can't find the testing plugin with
 - [x] timer that stays beside the notch
 - [x] mirror
 - [x] shelf for screenshots and downloads
+- [x] desktops overview
 - [ ] have the pet do different things as you hover over it

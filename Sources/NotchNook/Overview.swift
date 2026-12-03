@@ -1,0 +1,336 @@
+import AppKit
+import ApplicationServices
+import NotchNookCore
+
+/// One window in the overview.
+struct OverviewWindow: Identifiable, Equatable {
+    let id: CGWindowID
+    let pid: pid_t
+    let app: String
+    let title: String?
+    let frame: CGRect
+    let spaceID: Int
+}
+
+/// One desktop (or full-screen app) and its windows, front to back.
+struct OverviewSpace: Identifiable, Equatable {
+    let id: Int
+    let name: String
+    let isCurrent: Bool
+    let windows: [OverviewWindow]
+}
+
+struct BrowserTab: Identifiable, Equatable {
+    let index: Int          // 1-based, as AppleScript counts
+    let title: String
+    let url: String
+    let isActive: Bool
+    var id: Int { index }
+    var host: String { URL(string: url)?.host?.replacingOccurrences(of: "www.", with: "") ?? "" }
+}
+
+/// The three-finger-swipe overview: every desktop, its windows, and Chrome's tabs. Reading is
+/// cheap and happens on show; Chrome is asked over AppleScript off the main thread.
+@MainActor
+final class Overview: ObservableObject {
+    @Published private(set) var isShown = false
+    @Published private(set) var spaces: [OverviewSpace] = []
+    /// Chrome tabs by the window they're in.
+    @Published private(set) var tabs: [CGWindowID: [BrowserTab]] = [:]
+    @Published var expanded: Set<CGWindowID> = []
+    @Published var hovered: String?
+    @Published private(set) var canReadTitles = CGPreflightScreenCaptureAccess()
+    private(set) var pokedAt: Date?
+
+    /// Chrome's own window ids (for AppleScript), by on-screen window.
+    private var chromeIDs: [CGWindowID: Int] = [:]
+    /// Spaces in Mission Control order on the current display, for stepping with ⌃← / ⌃→.
+    private var order: [Int] = []
+    private var currentSpace = 0
+
+    var onShowChange: ((Bool) -> Void)?
+
+    var tabCount: Int { tabs.values.reduce(0) { $0 + $1.count } }
+    var windowCount: Int { spaces.reduce(0) { $0 + $1.windows.count } }
+
+    func poke() { pokedAt = Date() }
+
+    func toggle() { isShown ? hide() : show() }
+
+    func show() {
+        refresh()
+        isShown = true
+        onShowChange?(true)
+    }
+
+    func hide() {
+        guard isShown else { return }
+        isShown = false
+        hovered = nil
+        onShowChange?(false)
+    }
+
+    func askForTitles() {
+        CGRequestScreenCaptureAccess()
+        canReadTitles = CGPreflightScreenCaptureAccess()
+    }
+
+    // MARK: Reading
+
+    func refresh() {
+        canReadTitles = CGPreflightScreenCaptureAccess()
+        let read = SpaceReader.read()
+        spaces = read.spaces
+        order = read.order
+        currentSpace = read.current
+        fetchTabs()
+    }
+
+    private func fetchTabs() {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: ChromeScript.bundleID).first != nil else {
+            tabs = [:]
+            chromeIDs = [:]
+            return
+        }
+        SpotifyScript.queue.async {
+            let windows = ChromeScript.windows()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.apply(windows) }
+            }
+        }
+    }
+
+    private func apply(_ browser: [ChromeScript.Window]?) {
+        guard let browser else { return }   // AppleScript failed (e.g. not allowed yet): leave windows as they are
+        let chromeWindows = spaces.flatMap(\.windows).filter { $0.app == "Google Chrome" }
+        let matches = Desktops.match(
+            browser: browser.map { ($0.frame, $0.title) },
+            screen: chromeWindows.map { ([Int($0.frame.minX), Int($0.frame.minY), Int($0.frame.width), Int($0.frame.height)], $0.title) })
+        var tabs: [CGWindowID: [BrowserTab]] = [:]
+        var ids: [CGWindowID: Int] = [:]
+        for (b, m) in zip(browser, matches) {
+            guard let m else { trace("overview: no window for chrome %@ %@", b.title, b.frame.description); continue }
+            tabs[chromeWindows[m].id] = b.tabs
+            ids[chromeWindows[m].id] = b.id
+        }
+        // Chrome's other on-screen windows (popups, bubbles) aren't windows you'd go back to.
+        let keep = Set(ids.keys)
+        spaces = spaces.map { s in
+            OverviewSpace(id: s.id, name: s.name, isCurrent: s.isCurrent,
+                          windows: s.windows.filter { $0.app != "Google Chrome" || keep.contains($0.id) })
+        }
+        self.tabs = tabs
+        chromeIDs = ids
+    }
+
+    // MARK: Going places
+
+    func go(to space: OverviewSpace) {
+        hide()
+        let steps = Desktops.steps(from: currentSpace, to: space.id, in: order) ?? 0
+        WindowFocus.queue.async { WindowFocus.switchSpace(steps: steps) }
+    }
+
+    func focus(_ window: OverviewWindow, tab: BrowserTab? = nil) {
+        hide()
+        let steps = Desktops.steps(from: currentSpace, to: window.spaceID, in: order) ?? 0
+        let chromeID = chromeIDs[window.id]
+        WindowFocus.queue.async {
+            if let tab, let chromeID {
+                SpotifyScript.queue.sync { ChromeScript.select(tab: tab.index, window: chromeID) }
+            }
+            WindowFocus.switchSpace(steps: steps)
+            if steps != 0 { usleep(UInt32(300_000 + abs(steps) * 150_000)) }   // let the slide finish
+            let raised = WindowFocus.raise(window: window.id, pid: window.pid)
+            DispatchQueue.main.async {
+                NSRunningApplication(processIdentifier: window.pid)?.activate()
+                trace("overview: focused %@ (%d spaces over, raised %@)", window.app, steps, raised ? "yes" : "no")
+            }
+        }
+    }
+
+    func close(_ tab: BrowserTab, in window: OverviewWindow) {
+        guard let chromeID = chromeIDs[window.id] else { return }
+        // Drop it right away; Chrome's numbering shifts, so re-read afterwards.
+        tabs[window.id]?.removeAll { $0.index == tab.index }
+        SpotifyScript.queue.async {
+            ChromeScript.close(tab: tab.index, window: chromeID)
+            let windows = ChromeScript.windows()
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.apply(windows) } }
+        }
+    }
+}
+
+/// Spaces and windows from the window server (private CGS calls, the ones Mission Control's
+/// helpers use). Window titles need Screen Recording permission; without it, apps show by name.
+enum SpaceReader {
+    private typealias MainConnection = @convention(c) () -> Int32
+    private typealias CopyDisplaySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    private typealias CopySpacesForWindows = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
+
+    private static let handle = dlopen(nil, RTLD_NOW)
+    private static func symbol<T>(_ name: String, _: T.Type) -> T? {
+        dlsym(handle, name).map { unsafeBitCast($0, to: T.self) }
+    }
+
+    /// Apps whose windows are part of the system rather than things you work in.
+    private static let skip: Set<String> = ["Window Server", "Dock", "Control Center", "Notification Center",
+                                             "Spotlight", "AutoFill", "Open and Save Panel Service",
+                                             "QuickLookUIService", "Wallpaper", "Notch Nook", "NotchNook"]
+
+    static func read() -> (spaces: [OverviewSpace], order: [Int], current: Int) {
+        guard let connection = symbol("CGSMainConnectionID", MainConnection.self)?(),
+              let displays = symbol("CGSCopyManagedDisplaySpaces", CopyDisplaySpaces.self)?(connection)?
+                .takeRetainedValue() as? [[String: Any]],
+              let spacesFor = symbol("CGSCopySpacesForWindows", CopySpacesForWindows.self) else {
+            trace("overview: can't read spaces")
+            return ([], [], 0)
+        }
+        // The display under the pointer (where ⌃← / ⌃→ act); the first if that can't be told.
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        let uuid = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
+            .flatMap { CGDisplayCreateUUIDFromDisplayID($0.uint32Value)?.takeRetainedValue() }
+            .map { CFUUIDCreateString(nil, $0) as String }
+        let display = displays.first { ($0["Display Identifier"] as? String) == uuid } ?? displays.first ?? [:]
+
+        let current = ((display["Current Space"] as? [String: Any])?["ManagedSpaceID"] as? Int) ?? 0
+        let spaces: [Desktops.Space] = ((display["Spaces"] as? [[String: Any]]) ?? []).compactMap { s in
+            guard let id = s["ManagedSpaceID"] as? Int else { return nil }
+            return Desktops.Space(id: id, isFullScreen: (s["type"] as? Int) == 4)
+        }
+
+        let mine = ProcessInfo.processInfo.processIdentifier
+        let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var bySpace: [Int: [OverviewWindow]] = [:]
+        for w in info {
+            guard (w[kCGWindowLayer as String] as? Int) == 0,
+                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let id = w[kCGWindowNumber as String] as? Int,
+                  let pid = w[kCGWindowOwnerPID as String] as? Int32, pid != mine,
+                  let app = w[kCGWindowOwnerName as String] as? String, !skip.contains(app),
+                  let boundsDict = w[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: boundsDict),
+                  frame.width >= 120, frame.height >= 120 else { continue }
+            // Windows on exactly one space; minimised and all-desktops windows are left out.
+            let on = spacesFor(connection, 7, [id] as CFArray)?.takeRetainedValue() as? [Int] ?? []
+            guard on.count == 1, let space = on.first else { continue }
+            let title = (w[kCGWindowName as String] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            bySpace[space, default: []].append(
+                OverviewWindow(id: CGWindowID(id), pid: pid, app: app, title: title, frame: frame, spaceID: space))
+        }
+
+        let names = Desktops.names(for: spaces) { id in
+            let apps = (bySpace[id] ?? []).map(\.app).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            return apps.isEmpty ? nil : apps.joined(separator: " & ")
+        }
+        let result = zip(spaces, names).map { s, name in
+            OverviewSpace(id: s.id, name: name, isCurrent: s.id == current, windows: bySpace[s.id] ?? [])
+        }
+        return (result, spaces.map(\.id), current)
+    }
+}
+
+/// Moving between spaces and raising windows. Uses Accessibility (already granted for AirPods)
+/// and runs off the main thread, since a busy app can stall AX calls.
+enum WindowFocus {
+    static let queue = DispatchQueue(label: "NotchNook.overview", qos: .userInitiated)
+
+    private typealias GetWindow = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+    private static let getWindow = dlsym(dlopen(nil, RTLD_NOW), "_AXUIElementGetWindow").map { unsafeBitCast($0, to: GetWindow.self) }
+
+    /// Presses ⌃→ or ⌃← (Mission Control's "move a space" shortcuts) the given number of times.
+    static func switchSpace(steps: Int) {
+        guard steps != 0 else { return }
+        let key: CGKeyCode = steps > 0 ? 124 : 123
+        for _ in 0..<abs(steps) {
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
+                event?.flags = [.maskControl, .maskSecondaryFn]
+                event?.post(tap: .cghidEventTap)
+            }
+            usleep(60_000)
+        }
+    }
+
+    /// Brings one window to the front of its app. False if it couldn't be found.
+    static func raise(window id: CGWindowID, pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        var value: CFTypeRef?
+        guard let getWindow, AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return false }
+        for w in windows {
+            var wid: CGWindowID = 0
+            guard getWindow(w, &wid) == .success, wid == id else { continue }
+            AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
+            AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+            return true
+        }
+        return false
+    }
+}
+
+/// Chrome over AppleScript. Run only on `SpotifyScript.queue` (NSAppleScript isn't thread-safe),
+/// and only when Chrome is already running, so it's never launched by asking.
+enum ChromeScript {
+    static let bundleID = "com.google.Chrome"
+
+    struct Window {
+        let id: Int
+        let frame: [Int]      // x, y, width, height, top-left origin like the window server's
+        let title: String
+        let tabs: [BrowserTab]
+    }
+
+    private static let source = """
+    tell application id "com.google.Chrome"
+        set out to {}
+        repeat with w in windows
+            set b to bounds of w
+            set end of out to {id of w, b, title of w, active tab index of w, title of tabs of w, URL of tabs of w}
+        end repeat
+        return out
+    end tell
+    """
+    nonisolated(unsafe) private static var script = NSAppleScript(source: source)
+
+    /// Nil if Chrome couldn't be asked (not running, or not allowed yet).
+    static func windows() -> [Window]? {
+        var error: NSDictionary?
+        guard let list = script?.executeAndReturnError(&error), error == nil else {
+            trace("overview: chrome script failed: %@", (error?[NSAppleScript.errorMessage] as? String) ?? "?")
+            return nil
+        }
+        return (0..<list.numberOfItems).compactMap { i -> Window? in
+            guard let w = list.atIndex(i + 1), w.numberOfItems == 6,
+                  let b = w.atIndex(2), b.numberOfItems == 4 else { return nil }
+            let edges = (1...4).map { Int(b.atIndex($0)?.int32Value ?? 0) }
+            let active = Int(w.atIndex(4)?.int32Value ?? 0)
+            let titles = w.atIndex(5), urls = w.atIndex(6)
+            let count = titles?.numberOfItems ?? 0
+            let tabs = (0..<count).map { t in
+                BrowserTab(index: t + 1,
+                           title: titles?.atIndex(t + 1)?.stringValue ?? "",
+                           url: urls?.atIndex(t + 1)?.stringValue ?? "",
+                           isActive: t + 1 == active)
+            }
+            return Window(id: Int(w.atIndex(1)?.int32Value ?? 0),
+                          frame: [edges[0], edges[1], edges[2] - edges[0], edges[3] - edges[1]],
+                          title: w.atIndex(3)?.stringValue ?? "", tabs: tabs)
+        }
+    }
+
+    static func select(tab: Int, window: Int) {
+        run("tell application id \"\(bundleID)\" to set active tab index of (window id \(window)) to \(tab)")
+    }
+
+    static func close(tab: Int, window: Int) {
+        run("tell application id \"\(bundleID)\" to close tab \(tab) of (window id \(window))")
+    }
+
+    private static func run(_ source: String) {
+        var error: NSDictionary?
+        NSAppleScript(source: source)?.executeAndReturnError(&error)
+        if let error { trace("overview: chrome: %@", (error[NSAppleScript.errorMessage] as? String) ?? "?") }
+    }
+}
