@@ -92,14 +92,19 @@ struct NotchView: View {
     /// Soft washes of the album's colour and a warm haze, with drifting motes of light.
     @ViewBuilder private var dreamy: some View {
         if drawer.isOpen {
-            let accent = player.accent.map { Color(nsColor: $0) } ?? Color(red: 1, green: 0.85, blue: 0.65)
+            // Album colour and a warm haze for music; pastel blue and lilac for the timer and mirror.
+            let music = drawer.tab == .music
+            let album = player.accent.map { Color(nsColor: $0) } ?? Color(red: 1, green: 0.85, blue: 0.65)
+            let accent = music ? album : timer.isRinging ? Ink.lilac : Ink.periwinkle
+            let haze = music ? Color(red: 1, green: 0.88, blue: 0.7) : Ink.lilac
             ZStack {
                 RadialGradient(colors: [accent.opacity(0.4), .clear], center: .bottomLeading, startRadius: 10, endRadius: 340)
-                RadialGradient(colors: [Color(red: 1, green: 0.88, blue: 0.7).opacity(0.12), .clear],
+                RadialGradient(colors: [haze.opacity(music ? 0.12 : 0.16), .clear],
                                center: UnitPoint(x: 0.8, y: 1.1), startRadius: 0, endRadius: 220)
                 DreamyBackdrop(tint: accent.opacity(0.9))
             }
             .animation(.easeInOut(duration: 0.8), value: player.accent)
+            .animation(.easeInOut(duration: 0.8), value: drawer.tab)
         }
     }
 }

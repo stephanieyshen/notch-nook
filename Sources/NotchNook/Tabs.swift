@@ -56,76 +56,147 @@ struct TimerCard: View {
             HStack(spacing: 8) {
                 Field(text: $timer.draftWhen, prompt: "in 25 · 1h30 · at 3:15pm", invalid: timer.draftInvalid,
                       onSubmit: timer.startFromDraft)
-                Pill(title: "Start", prominent: true, action: timer.startFromDraft)
+                Pill(title: "start", prominent: true, action: timer.startFromDraft)
             }
             if timer.draftInvalid {
                 Text("couldn't read that time. try 25, 10 min, 1h30 or 3:15pm")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Ink.peach)
+                    .font(Storybook.font(11).italic())
+                    .foregroundStyle(Ink.lilac)
             }
         }
         .onChange(of: timer.draftWhen) { _, _ in timer.draftInvalid = false }
     }
 
     private func running(_ endsAt: Date) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
             let remaining = endsAt.timeIntervalSince(ctx.date)
-            let total = max(1, endsAt.timeIntervalSince(timer.startedAt ?? endsAt))
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(timer.task ?? "focus")
-                        .font(.system(size: 15, weight: .semibold))
+            let warm = remaining < 300
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(timer.task ?? "a little focus")
+                        .font(Storybook.font(17, .medium))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text("until \(endsAt.formatted(date: .omitted, time: .shortened))")
-                        .font(.system(size: 11))
+                        .lineLimit(2)
+                    Text("until \(endsAt.formatted(date: .omitted, time: .shortened).lowercased())")
+                        .font(Storybook.font(11).italic())
                         .foregroundStyle(.white.opacity(0.55))
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.12))
-                            Capsule().fill(remaining < 300 ? Ink.peach : Ink.paleBlue)
-                                .frame(width: geo.size.width * min(1, max(0, 1 - remaining / total)))
-                        }
-                    }
-                    .frame(height: 4)
-                    .padding(.top, 8)
-                    HStack(spacing: 6) {
-                        Pill(title: "+5m", action: timer.addFiveMinutes)
-                        Pill(title: "Cancel", action: timer.clear)
-                    }
-                    .padding(.top, 6)
+                    Pill(title: "cancel", action: timer.clear)
+                        .padding(.top, 10)
                 }
-                Text(Countdown.clock(remaining))
-                    .font(.system(size: 34, weight: .light, design: .rounded).monospacedDigit())
-                    .foregroundStyle(remaining < 300 ? Ink.peach : .white)
-                    .frame(minWidth: 110, alignment: .trailing)
+                .padding(.bottom, 4)
+                Spacer(minLength: 0)
+                BigNumber(text: Countdown.clock(remaining), color: warm ? Ink.lilac : .white,
+                          glow: warm ? Ink.lilac : Ink.paleBlue, timer: timer,
+                          mood: warm ? .dancing : .idle, t: ctx.date)
             }
+            .background(Twinkles(t: ctx.date.timeIntervalSinceReferenceDate, warm: warm))
         }
     }
 
     private var ringing: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20)) { ctx in
-            let pulse = 0.5 + 0.5 * sin(ctx.date.timeIntervalSinceReferenceDate * 3)
-            HStack(spacing: 14) {
-                Image(systemName: "bell.fill")
-                    .font(.system(size: 24))
-                    .foregroundStyle(Ink.peach)
-                    .shadow(color: Ink.peach.opacity(0.4 + 0.4 * pulse), radius: 8)
-                    .rotationEffect(.degrees(sin(ctx.date.timeIntervalSinceReferenceDate * 14) * 8 * pulse))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("time to go")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Ink.peach)
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "bell.fill").font(.system(size: 10))
+                            .rotationEffect(.degrees(sin(ctx.date.timeIntervalSinceReferenceDate * 14) * 10))
+                        Text("time to go").font(Storybook.font(12).italic())
+                    }
+                    .foregroundStyle(Ink.lilac)
                     Text(timer.task ?? "your timer's up")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(Storybook.font(17, .medium))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        Pill(title: "done", prominent: true, action: timer.clear)
+                        Pill(title: "snooze 5m", action: timer.addFiveMinutes)
+                    }
+                    .padding(.top, 10)
                 }
-                Spacer(minLength: 8)
-                Pill(title: "Snooze 5m", action: timer.addFiveMinutes)
-                Pill(title: "Done", prominent: true, action: timer.clear)
+                .padding(.bottom, 4)
+                Spacer(minLength: 0)
+                BigNumber(text: "0:00", color: Ink.lilac, glow: Ink.lilac, timer: timer, mood: .happy,
+                          t: ctx.date, hopping: true)
+            }
+            .background(Twinkles(t: ctx.date.timeIntervalSinceReferenceDate, warm: true))
+        }
+    }
+}
+
+/// The big countdown, with the creature and its friend sitting on its top-right corner.
+/// Click them and they hop.
+struct BigNumber: View {
+    let text: String
+    let color: Color
+    let glow: Color
+    let timer: FocusTimer
+    let mood: CreatureMood
+    let t: Date
+    var hopping = false
+
+    static let petBox = CGSize(width: 64, height: 40)
+
+    var body: some View {
+        Text(text)
+            .font(Storybook.font(58, .light).monospacedDigit())
+            .foregroundStyle(color)
+            .shadow(color: glow.opacity(0.35), radius: 10)
+            .fixedSize()
+            // The digits' tops sit about a fifth of the way down the line box.
+            .overlay(alignment: .topTrailing) {
+                pets
+                    .offset(x: -2, y: -Self.petBox.height + 19)
+            }
+    }
+
+    private var pets: some View {
+        let time = t.timeIntervalSinceReferenceDate
+        let poked = timer.pokedAt.map { t.timeIntervalSince($0) } ?? .infinity
+        func hop(_ delay: Double, _ height: Double) -> Double {
+            if hopping { return abs(sin(time * 4 - delay * 6)) * height * 0.7 }
+            let p = (poked - delay) / 0.45
+            return (0..<1).contains(p) ? sin(p * .pi) * height : 0
+        }
+        let currentMood: CreatureMood = poked < 1.6 ? .happy : mood
+        return Canvas { ctx, size in
+            let feet = size.height - 2
+            FriendPainter(mood: currentMood, lift: hop(0.1, 9), t: time)
+                .paint(&ctx, center: CGPoint(x: size.width - 40, y: feet))
+            PetPainter(mood: currentMood, lift: hop(0, 12), t: time)
+                .paint(&ctx, center: CGPoint(x: size.width - 16, y: feet))
+        }
+        .frame(width: Self.petBox.width, height: Self.petBox.height)
+        .contentShape(Rectangle().inset(by: 6).offset(y: 8))
+        .onTapGesture { timer.poke() }
+        .help("boop")
+    }
+}
+
+/// The timer's look: a soft serif, like a storybook.
+enum Storybook {
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .serif)
+    }
+}
+
+/// A few four-point stars twinkling behind the timer.
+struct Twinkles: View {
+    let t: Double
+    let warm: Bool
+
+    var body: some View {
+        Canvas { ctx, size in
+            let spots: [(Double, Double, Double)] = [(0.52, 0.12, 2.4), (0.64, 0.42, 1.8), (0.58, 0.78, 1.6),
+                                                     (0.40, 0.30, 1.5), (0.70, 0.08, 1.4), (0.47, 0.62, 2.0)]
+            for (i, s) in spots.enumerated() {
+                let phase = Double(i) * 1.9
+                let glow = max(0, sin(t * 0.9 + phase))
+                let c = (i % 3 == 0 && warm) ? Ink.lilac : Ink.paleBlue
+                ctx.fill(PetPainter.star(at: CGPoint(x: size.width * s.0, y: size.height * s.1), r: s.2 * (0.7 + 0.3 * glow)),
+                         with: .color(c.opacity(0.15 + 0.45 * glow)))
             }
         }
+        .allowsHitTesting(false)
     }
 }
 
@@ -154,9 +225,9 @@ struct TimerEars: View {
                     .monospacedDigit()
                     .frame(width: DrawerModel.earWidth - 8)
             }
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
-            .foregroundStyle(warm ? Ink.peach : Ink.paleBlue)
-            .shadow(color: (warm ? Ink.peach : Ink.paleBlue).opacity(timer.isRinging ? 0.6 * pulse : 0.25), radius: 4)
+            .font(Storybook.font(12, .medium))
+            .foregroundStyle(warm ? Ink.lilac : Ink.paleBlue)
+            .shadow(color: (warm ? Ink.lilac : Ink.paleBlue).opacity(timer.isRinging ? 0.6 * pulse : 0.25), radius: 4)
             .opacity(pulse)
             .frame(height: height)
             // How much of the time has passed, as a soft line along the bottom edge.
@@ -165,9 +236,9 @@ struct TimerEars: View {
                 let done = timer.isRinging ? 1 : min(1, max(0, 1 - remaining / total))
                 GeometryReader { geo in
                     Capsule()
-                        .fill(warm ? Ink.peach : Ink.paleBlue)
+                        .fill(warm ? Ink.lilac : Ink.paleBlue)
                         .frame(width: max(2, (geo.size.width - 24) * done), height: 2)
-                        .shadow(color: (warm ? Ink.peach : Ink.paleBlue).opacity(0.6), radius: 3)
+                        .shadow(color: (warm ? Ink.lilac : Ink.paleBlue).opacity(0.6), radius: 3)
                         .padding(.leading, 12)
                 }
                 .frame(height: 2)
@@ -190,8 +261,8 @@ struct TimerBadge: View {
                     Image(systemName: timer.isRinging ? "bell.fill" : "hourglass").font(.system(size: 9, weight: .semibold))
                     Text(timer.isRinging ? "go!" : Countdown.clock(remaining)).monospacedDigit()
                 }
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(timer.isRinging || remaining < 300 ? Ink.peach : Ink.paleBlue)
+                .font(Storybook.font(12, .medium))
+                .foregroundStyle(timer.isRinging || remaining < 300 ? Ink.lilac : Ink.paleBlue)
             }
         }
     }
@@ -241,13 +312,13 @@ struct Field: View {
     var body: some View {
         TextField("", text: $text, prompt: Text(prompt).foregroundColor(.white.opacity(0.35)))
             .textFieldStyle(.plain)
-            .font(.system(size: 13))
+            .font(Storybook.font(13))
             .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.08)))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(invalid ? Ink.peach.opacity(0.8) : .clear, lineWidth: 1))
+                .strokeBorder(invalid ? Ink.lilac.opacity(0.8) : .clear, lineWidth: 1))
             .onSubmit(onSubmit)
     }
 }
@@ -260,7 +331,7 @@ struct Pill: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 11, weight: .medium, design: .rounded))
                 .padding(.horizontal, 10)
                 .frame(height: 22)
                 .background(Capsule().fill(prominent ? Ink.paleBlue.opacity(0.85) : Color.white.opacity(0.1)))

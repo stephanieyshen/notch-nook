@@ -17,7 +17,7 @@ the little icons in the drawer's top-left corner switch tabs:
 
 - **timer**: type what's next and when ("25", "1h30", "at 3:15pm"), and hit return. while it
   runs, the task and the time left sit right beside the notch, so you always see when you need to
-  go. when it's up it chimes and glows until you hit done or snooze.
+  go. when it's up it glows until you hit done or snooze.
 - **mirror**: your camera, flipped like a mirror, so you don't have to open facetime to check
   yourself. the camera only runs while the mirror tab is open.
 

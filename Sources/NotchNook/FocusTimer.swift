@@ -2,7 +2,7 @@ import AppKit
 import NotchNookCore
 
 /// One task with a countdown. While it runs, its time sits beside the notch; when it ends,
-/// it chimes and glows until you dismiss or snooze it. Survives app restarts.
+/// it glows (silently) until you dismiss or snooze it. Survives app restarts.
 @MainActor
 final class FocusTimer: ObservableObject {
     // What's being typed in the timer tab.
@@ -16,11 +16,12 @@ final class FocusTimer: ObservableObject {
     @Published private(set) var isRinging = false
 
     var isActive: Bool { endsAt != nil }
+    /// When the pets on the countdown were last clicked (they hop). The view redraws every frame anyway.
+    private(set) var pokedAt: Date?
 
-    private static let chimeEvery: TimeInterval = 4
-    private static let chimeFor: TimeInterval = 60   // then it just glows
+    func poke() { pokedAt = Date() }
+
     private var ticker: Timer?
-    private var lastChime: Date?
 
     init() {
         load()
@@ -72,15 +73,7 @@ final class FocusTimer: ObservableObject {
     private func tick() {
         guard let endsAt else { return }
         let now = Date()
-        if !isRinging && now >= endsAt {
-            isRinging = true
-            lastChime = nil
-        }
-        if isRinging, now.timeIntervalSince(endsAt) < Self.chimeFor,
-           lastChime.map({ now.timeIntervalSince($0) >= Self.chimeEvery }) ?? true {
-            lastChime = now
-            NSSound(named: "Glass")?.play()
-        }
+        if !isRinging && now >= endsAt { isRinging = true }
     }
 
     // MARK: Persistence
@@ -97,6 +90,6 @@ final class FocusTimer: ObservableObject {
         task = defaults.string(forKey: "timer.task")
         startedAt = defaults.object(forKey: "timer.startedAt") as? Date
         endsAt = defaults.object(forKey: "timer.endsAt") as? Date
-        if let endsAt, Date() >= endsAt { isRinging = true; lastChime = Date() }   // missed while quit: glow, don't chime
+        if let endsAt, Date() >= endsAt { isRinging = true }
     }
 }

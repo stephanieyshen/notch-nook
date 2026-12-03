@@ -52,8 +52,10 @@ enum Ink {
     static let cream = Color(red: 0.96, green: 0.96, blue: 0.93)
     static let paleBlue = Color(red: 0.76, green: 0.84, blue: 0.96)
     static let blush = Color(red: 0.98, green: 0.68, blue: 0.70)
-    /// Warm lamplight, for timers that are nearly up.
-    static let peach = Color(red: 0.99, green: 0.80, blue: 0.64)
+    /// Soft lilac, for timers that are nearly up (and ringing).
+    static let lilac = Color(red: 0.80, green: 0.75, blue: 0.96)
+    /// Dusky periwinkle, for the timer's haze.
+    static let periwinkle = Color(red: 0.62, green: 0.64, blue: 0.92)
 }
 
 /// Paints the creature with its feet at `center`. Soft wash fill, faint pencil line.

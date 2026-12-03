@@ -58,6 +58,9 @@ final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    // No system "bonk" for keys nothing handles (e.g. typing after the timer field loses focus).
+    override func noResponder(for eventSelector: Selector) {}
+
     // Keep AppKit from nudging the panel below the menu bar.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
