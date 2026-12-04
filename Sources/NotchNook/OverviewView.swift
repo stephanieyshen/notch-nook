@@ -66,8 +66,8 @@ struct OverviewView: View {
 
     private var backdrop: some View {
         ZStack {
-            Frost().opacity(0.72)
-            LinearGradient(colors: [Ink.navy.opacity(0.4), Ink.periwinkle.opacity(0.2), Ink.lilac.opacity(0.16)],
+            Frost().opacity(0.82)
+            LinearGradient(colors: [Ink.navy.opacity(0.48), Ink.periwinkle.opacity(0.24), Ink.lilac.opacity(0.19)],
                            startPoint: .top, endPoint: .bottom)
             RadialGradient(colors: [Ink.lilac.opacity(0.25), .clear], center: .bottomTrailing, startRadius: 40, endRadius: 700)
             RadialGradient(colors: [Ink.paleBlue.opacity(0.18), .clear], center: .topLeading, startRadius: 40, endRadius: 600)
