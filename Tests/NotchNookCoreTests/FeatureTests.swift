@@ -242,6 +242,31 @@ import Testing
     }
 }
 
+@Suite struct BatteryTests {
+    @Test func earbudsShowTheLowerBud() { #expect(Battery.headphoneLevel(left: 60, right: 2, single: 0, combined: 0) == 2) }
+    @Test func oneBudKnown() { #expect(Battery.headphoneLevel(left: 0, right: 80, single: 0, combined: 0) == 80) }
+    @Test func overEars() { #expect(Battery.headphoneLevel(left: 0, right: 0, single: 93, combined: 0) == 93) }
+    @Test func unknown() { #expect(Battery.headphoneLevel(left: 0, right: 0, single: 0, combined: 0) == nil) }
+    @Test func low() {
+        #expect(Battery.isLow(percent: 15, charging: false))
+        #expect(!Battery.isLow(percent: 15, charging: true))
+        #expect(!Battery.isLow(percent: 40, charging: false))
+        #expect(!Battery.isLow(percent: nil, charging: false))
+    }
+}
+
+@Suite struct WaitingWindowTests {
+    @Test func folderFromMarker() {
+        #expect(WaitingMarkers.folder(fromMarker: "/Users/me/code/notch-nook\n") == "notch-nook")
+        #expect(WaitingMarkers.folder(fromMarker: "") == nil)
+    }
+    @Test func matchesTitles() {
+        #expect(WaitingMarkers.isWaiting(windowTitle: "README.md — Notch-Nook", folders: ["notch-nook"]))
+        #expect(!WaitingMarkers.isWaiting(windowTitle: "Inbox", folders: ["notch-nook"]))
+        #expect(!WaitingMarkers.isWaiting(windowTitle: nil, folders: ["notch-nook"]))
+    }
+}
+
 @Suite struct ThreeFingerSwipeTests {
     /// Three fingers land at y0 and slide to each y in `path`; returns what fired.
     func run(_ path: [Double], x: [Double]? = nil, y0: Double = 0.4) -> [ThreeFingerSwipe.Direction] {

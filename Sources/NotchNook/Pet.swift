@@ -9,6 +9,8 @@ import NotchNookCore
 @MainActor
 final class Pet {
     private(set) var cheeredAt: Date?
+    /// The Mac's battery is low: the pets doze unless you cheer them up.
+    var sleepy = false
     private var motion = PetMotion()
     private var friend = PetMotion()
     /// How far behind the creature the fuzzy friend walks.
@@ -38,8 +40,9 @@ final class Pet {
     }
 
     func mood(player: SpotifyPlayer, now: Date) -> CreatureMood {
-        CreatureMood.at(now, isPlaying: player.isPlaying, lastPlayingAt: player.lastPlayingAt,
-                        cheeredAt: cheeredAt, sleepAfter: 30)
+        let mood = CreatureMood.at(now, isPlaying: player.isPlaying, lastPlayingAt: player.lastPlayingAt,
+                                   cheeredAt: cheeredAt, sleepAfter: 30)
+        return sleepy && mood != .happy ? .sleeping : mood
     }
 }
 

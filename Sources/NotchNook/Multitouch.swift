@@ -2,7 +2,7 @@ import AppKit
 import NotchNookCore
 
 /// Raw trackpad touches, read through the private MultitouchSupport framework, so a three-finger
-/// swipe anywhere can open the overview. (System gestures never reach apps as events.) The touch
+/// swipe down anywhere can open the overview. (System gestures never reach apps as events.) The touch
 /// callback runs on the framework's own thread; swipes are handed to the main thread.
 enum Multitouch {
     typealias FrameCallback = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Int32, Double, Int32) -> Int32
@@ -20,6 +20,7 @@ enum Multitouch {
     nonisolated(unsafe) private static var onSwipe: (@MainActor (ThreeFingerSwipe.Direction) -> Void)?
     nonisolated(unsafe) private static var detector = ThreeFingerSwipe()
     nonisolated(unsafe) private static var checkedLayout = false
+    nonisolated(unsafe) private static var lastFrameAt = 0.0
     private static let lock = NSLock()
 
     /// Starts listening on every trackpad. Restarts after sleep, when the devices go quiet.
@@ -68,7 +69,7 @@ enum Multitouch {
     // (Float, y = 1 at the top) at 32/36.
     private static let stride = 96
 
-    fileprivate static func handle(_ touches: UnsafeMutableRawPointer?, count: Int, frame: Int32) {
+    fileprivate static func handle(_ touches: UnsafeMutableRawPointer?, count: Int, time: Double, frame: Int32) {
         var fingers = 0
         var x = 0.0, y = 0.0
         if let touches {
@@ -82,6 +83,10 @@ enum Multitouch {
             }
         }
         lock.lock()
+        // The framework doesn't always send an empty frame when the fingers lift; a pause in
+        // frames means they did, so the next gesture starts fresh.
+        if time - lastFrameAt > 0.15 { _ = detector.feed(fingers: 0, x: 0, y: 0) }
+        lastFrameAt = time
         if !checkedLayout, count > 1, let touches {
             checkedLayout = true
             let ok = touches.load(fromByteOffset: stride, as: Int32.self) == frame
@@ -90,13 +95,14 @@ enum Multitouch {
         let hit = detector.feed(fingers: fingers, x: fingers > 0 ? x / Double(fingers) : 0, y: fingers > 0 ? y / Double(fingers) : 0)
         lock.unlock()
         guard let hit else { return }
+        trace("multitouch: three-finger swipe %@", hit == .up ? "up" : "down")
         DispatchQueue.main.async {
             MainActor.assumeIsolated { onSwipe?(hit) }
         }
     }
 }
 
-private let frameCallback: Multitouch.FrameCallback = { _, touches, count, _, frame in
-    Multitouch.handle(touches, count: Int(count), frame: frame)
+private let frameCallback: Multitouch.FrameCallback = { _, touches, count, time, frame in
+    Multitouch.handle(touches, count: Int(count), time: time, frame: frame)
     return 0
 }

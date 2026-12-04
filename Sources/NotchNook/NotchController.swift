@@ -16,14 +16,17 @@ final class DrawerModel: ObservableObject {
     @Published var dropTargeted = false
 
     enum Tab: CaseIterable {
-        case music, timer, shelf, mirror
+        case music, timer, note, shelf, mirror
         var symbol: String {
             switch self {
-            case .music: "music.note"; case .timer: "hourglass"; case .shelf: "tray.full"; case .mirror: "person.crop.square"
+            case .music: "music.note"; case .timer: "hourglass"; case .note: "pencil.line"
+            case .shelf: "tray.full"; case .mirror: "person.crop.square"
             }
         }
         var title: String {
-            switch self { case .music: "Now playing"; case .timer: "Timer"; case .shelf: "Shelf"; case .mirror: "Mirror" }
+            switch self {
+            case .music: "Now playing"; case .timer: "Timer"; case .note: "Note"; case .shelf: "Shelf"; case .mirror: "Mirror"
+            }
         }
     }
 
@@ -118,6 +121,8 @@ final class NotchController {
     let mirror = CameraMirror()
     let shelf = ShelfModel()
     let overview = Overview()
+    let battery = MacBattery()
+    let note = QuickNote()
     private let overviewPanel = OverviewPanel()
     private var dragPoll: Timer?
     /// The drag pasteboard's count when no button was held; a change means a drag started.
@@ -134,7 +139,7 @@ final class NotchController {
 
     func start() {
         let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods, waiting: waiting,
-                             timer: timer, mirror: mirror, shelf: shelf)
+                             timer: timer, mirror: mirror, shelf: shelf, battery: battery, note: note)
         let host = DropHostingView(rootView: root)
         host.onDragChange = { [weak self] inside in
             guard let self else { return }
@@ -169,24 +174,26 @@ final class NotchController {
                     self?.mirror.setActive(open && tab == .mirror)
                     self?.fitPanel(to: tab)
                     // So ⌘V reaches the shelf without clicking it first; handed back on close.
-                    if open && tab == .shelf { self?.panel.makeKey() }
+                    if open && (tab == .shelf || tab == .note) { self?.panel.makeKey() }
                 }
+            }
+            .store(in: &subscriptions)
+        battery.$percent.combineLatest(battery.$charging)
+            .sink { [weak self] percent, charging in
+                MainActor.assumeIsolated { self?.pet.sleepy = Battery.isLow(percent: percent, charging: charging) }
             }
             .store(in: &subscriptions)
     }
 
     // MARK: - Overview
 
-    /// A three-finger swipe up shows every desktop; down (or esc, or a click outside) tucks it away.
+    /// A three-finger swipe down shows every desktop; another (or esc, or a click) tucks it away.
+    /// Down, because three fingers up is Mission Control; App Exposé (down) is off by default.
     private func startOverview() {
-        overviewPanel.contentView = NSHostingView(rootView: OverviewView(overview: overview, timer: timer))
+        overviewPanel.contentView = NSHostingView(rootView: OverviewView(overview: overview, timer: timer, waiting: waiting))
         overview.onShowChange = { [weak self] shown in self?.overviewShown(shown) }
         Multitouch.start { [weak self] direction in
-            guard let self else { return }
-            switch direction {
-            case .up: if !self.overview.isShown { self.overview.show() }
-            case .down: self.overview.hide()
-            }
+            if direction == .down { self?.overview.toggle() }
         }
         // Moving to another space or app some other way puts it away too.
         let center = NSWorkspace.shared.notificationCenter

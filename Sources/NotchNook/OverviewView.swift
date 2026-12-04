@@ -36,6 +36,7 @@ struct Frost: NSViewRepresentable {
 struct OverviewView: View {
     @ObservedObject var overview: Overview
     @ObservedObject var timer: FocusTimer
+    @ObservedObject var waiting: WaitingWatcher
 
     var body: some View {
         ZStack {
@@ -65,8 +66,8 @@ struct OverviewView: View {
 
     private var backdrop: some View {
         ZStack {
-            Frost().opacity(0.92)
-            LinearGradient(colors: [Ink.navy.opacity(0.55), Ink.periwinkle.opacity(0.28), Ink.lilac.opacity(0.22)],
+            Frost().opacity(0.72)
+            LinearGradient(colors: [Ink.navy.opacity(0.4), Ink.periwinkle.opacity(0.2), Ink.lilac.opacity(0.16)],
                            startPoint: .top, endPoint: .bottom)
             RadialGradient(colors: [Ink.lilac.opacity(0.25), .clear], center: .bottomTrailing, startRadius: 40, endRadius: 700)
             RadialGradient(colors: [Ink.paleBlue.opacity(0.18), .clear], center: .topLeading, startRadius: 40, endRadius: 600)
@@ -93,8 +94,23 @@ struct OverviewView: View {
                             .padding(.horizontal, 10).padding(.vertical, 3)
                             .background(Capsule().fill(Ink.lilac.opacity(0.12)))
                     }
+                    if !unmatchedWaiting.isEmpty {
+                        Label("a coding agent is waiting in \(unmatchedWaiting.joined(separator: ", "))", systemImage: "sparkle")
+                            .font(Storybook.font(13))
+                            .foregroundStyle(Ink.lilac)
+                            .padding(.horizontal, 10).padding(.vertical, 3)
+                            .background(Capsule().fill(Ink.lilac.opacity(0.12)))
+                    }
                 }
             }
+        }
+    }
+
+    /// Waiting projects with no window that shows them (e.g. titles not readable).
+    private var unmatchedWaiting: [String] {
+        let titles = overview.spaces.flatMap(\.windows).map(\.title)
+        return waiting.folders.filter { folder in
+            !titles.contains { WaitingMarkers.isWaiting(windowTitle: $0, folders: [folder]) }
         }
     }
 
@@ -108,24 +124,24 @@ struct OverviewView: View {
     private var cards: some View {
         GeometryReader { geo in
             let n = CGFloat(max(1, overview.spaces.count))
-            let width = min(330, max(230, (geo.size.width - 18 * (n - 1)) / n))
+            let width = min(250, max(180, (geo.size.width - 14 * (n - 1)) / n))
             ScrollView([.horizontal, .vertical], showsIndicators: false) {
-                HStack(alignment: .top, spacing: 18) {
+                HStack(alignment: .top, spacing: 14) {
                     ForEach(overview.spaces) { space in
-                        SpaceCard(space: space, overview: overview)
+                        SpaceCard(space: space, overview: overview, waiting: waiting)
                             .frame(width: width)
                     }
                 }
                 .padding(.top, 34)   // room for the pets sitting on the current card
                 .padding(.bottom, 20)
-                .frame(minWidth: geo.size.width, alignment: .leading)
+                .frame(minWidth: geo.size.width, alignment: .center)
             }
         }
     }
 
     private var footer: some View {
         HStack(spacing: 14) {
-            Text("swipe down, press esc or click outside to tuck it away")
+            Text("swipe down with three fingers again, press esc or click anywhere to tuck it away")
                 .font(Storybook.font(12).italic())
                 .foregroundStyle(.white.opacity(0.4))
             if !overview.canReadTitles {
@@ -147,19 +163,26 @@ struct OverviewView: View {
 struct SpaceCard: View {
     let space: OverviewSpace
     @ObservedObject var overview: Overview
+    @ObservedObject var waiting: WaitingWatcher
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button { overview.go(to: space) } label: {
                 HStack(alignment: .firstTextBaseline) {
                     Text(space.name)
-                        .font(Storybook.font(19))
+                        .font(Storybook.font(17))
                         .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
                     if space.isCurrent {
                         Text("you are here")
                             .font(Storybook.font(11).italic())
                             .foregroundStyle(Ink.lilac)
+                    }
+                    if space.windows.contains(where: { WaitingMarkers.isWaiting(windowTitle: $0.title, folders: waiting.folders) }) {
+                        Image(systemName: "sparkle")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Ink.lilac)
+                            .help("A coding agent is waiting on you here")
                     }
                     Spacer()
                 }
@@ -176,13 +199,14 @@ struct SpaceCard: View {
             } else {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(space.windows) { window in
-                        WindowRow(window: window, overview: overview)
+                        WindowRow(window: window, overview: overview,
+                                  isWaiting: WaitingMarkers.isWaiting(windowTitle: window.title, folders: waiting.folders))
                     }
                 }
             }
         }
-        .padding(16)
-        .frame(minHeight: 160, alignment: .top)
+        .padding(13)
+        .frame(minHeight: 120, alignment: .top)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(Color.white.opacity(space.isCurrent ? 0.09 : 0.05))
@@ -203,6 +227,7 @@ struct SpaceCard: View {
 struct WindowRow: View {
     let window: OverviewWindow
     @ObservedObject var overview: Overview
+    var isWaiting = false
 
     private static let shownTabs = 6
 
@@ -219,7 +244,11 @@ struct WindowRow: View {
                             .font(.system(size: 12.5, weight: .medium, design: .rounded))
                             .foregroundStyle(.white.opacity(0.88))
                             .lineLimit(1)
-                        if window.title != nil || !tabs.isEmpty {
+                        if isWaiting {
+                            Text("waiting on you")
+                                .font(Storybook.font(11).italic())
+                                .foregroundStyle(Ink.lilac)
+                        } else if window.title != nil || !tabs.isEmpty {
                             Text(tabs.isEmpty ? window.app : "\(window.app) · \(tabs.count) \(tabs.count == 1 ? "tab" : "tabs")")
                                 .font(.system(size: 10.5, design: .rounded))
                                 .foregroundStyle(Ink.paleBlue.opacity(0.55))
@@ -279,7 +308,8 @@ struct WindowRow: View {
             .padding(.horizontal, 8).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.white.opacity(overview.hovered == id ? 0.1 : 0)))
+                .fill(overview.hovered == id ? Color.white.opacity(0.1)
+                      : isWaiting && id.hasPrefix("w") ? Ink.lilac.opacity(0.12) : .clear))
             .contentShape(Rectangle())
             .onTapGesture(perform: action)
             .onHover { inside in

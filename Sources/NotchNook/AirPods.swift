@@ -13,6 +13,8 @@ final class AirPodsControl: ObservableObject {
     @Published private(set) var name: String?
     @Published private(set) var modes: [ListeningMode] = []
     @Published private(set) var mode: ListeningMode?
+    /// Battery percent (the lower bud for earbuds), if the AirPods report it.
+    @Published private(set) var battery: Int?
     /// Set when switching failed, e.g. Accessibility not granted yet.
     @Published private(set) var problem: String?
 
@@ -34,10 +36,15 @@ final class AirPodsControl: ObservableObject {
             modes = available
             // Often reads 0 on newer macOS; keep the mode the AirPods last reported then.
             if let read = Self.int(d, "listeningMode").flatMap(ListeningMode.init(rawValue:)) { mode = read }
+            battery = Battery.headphoneLevel(left: Self.int(d, "batteryPercentLeft") ?? 0,
+                                             right: Self.int(d, "batteryPercentRight") ?? 0,
+                                             single: Self.int(d, "batteryPercentSingle") ?? 0,
+                                             combined: Self.int(d, "batteryPercentCombined") ?? 0)
             return
         }
         device = nil
         name = nil
+        battery = nil
         modes = []
         mode = nil
     }

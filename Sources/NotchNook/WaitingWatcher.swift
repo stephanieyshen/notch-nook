@@ -6,6 +6,8 @@ import NotchNookCore
 @MainActor
 final class WaitingWatcher: ObservableObject {
     @Published private(set) var isWaiting = false
+    /// Project folders with an agent waiting (from the paths the hook writes into its markers).
+    @Published private(set) var folders: [String] = []
 
     private static let dir = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".notch-nook/waiting")
@@ -17,10 +19,18 @@ final class WaitingWatcher: ObservableObject {
         t.setEventHandler { [weak self] in
             let files = (try? FileManager.default.contentsOfDirectory(
                 at: Self.dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-            let dates = files.compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
-            let waiting = WaitingMarkers.isWaiting(markerDates: dates, now: Date())
+            let now = Date()
+            let fresh = files.filter { url in
+                let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                return date.map { WaitingMarkers.isWaiting(markerDates: [$0], now: now) } ?? false
+            }
+            let waiting = !fresh.isEmpty
+            let folders = Array(Set(fresh.compactMap { url in
+                (try? String(contentsOf: url, encoding: .utf8)).flatMap(WaitingMarkers.folder(fromMarker:))
+            })).sorted()
             DispatchQueue.main.async {
                 if self?.isWaiting != waiting { self?.isWaiting = waiting }
+                if self?.folders != folders { self?.folders = folders }
             }
         }
         t.resume()

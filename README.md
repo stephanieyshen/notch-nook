@@ -18,17 +18,19 @@ the little icons in the drawer's top-left corner switch tabs:
 - **timer**: type what's next and when ("25", "1h30", "at 3:15pm"), and hit return. while it
   runs, the task and the time left sit right beside the notch, so you always see when you need to
   go. when it's up it glows until you hit done or snooze.
+- **note**: a tiny scratchpad that remembers what you jot down.
 - **shelf**: new screenshots and downloads pin themselves here, and you can drag any file onto
   the notch (or paste a copied screenshot with ⌘V) to keep it handy. drag things back out into
   any app, on any desktop.
 - **mirror**: your camera, flipped like a mirror, so you don't have to open facetime to check
   yourself. the camera only runs while the mirror tab is open.
 
-swipe up with three fingers anywhere for **desktops**: a see-through overview of every desktop,
-its windows and your chrome tabs, with the pets sitting on the one you're on. click a window or
-tab to jump there, hover a tab for × to close it. swipe down or press esc to put it away. (set
-mission control to four fingers in system settings > trackpad > more gestures so they don't both
-open.) it's also in the ♪ menu.
+swipe down with three fingers anywhere for **desktops**: a see-through overlay showing every desktop, its windows
+and your chrome tabs, with the pets sitting on the one you're on. click a window or tab to jump
+there, hover a tab for × to close it. if a coding agent is waiting on you, its project's window
+gets a little sparkle. swipe down again, press esc or click anywhere to put it away. (it uses swipe down because
+three fingers up is mission control. if you've turned on app exposé in trackpad settings, turn it
+off.) it's also in the ♪ menu.
 
 on macs without a notch it shows a small black pill at the top of the screen instead.
 
@@ -66,4 +68,6 @@ scripts/test.sh   # tests (plain `swift test` can't find the testing plugin with
 - [x] mirror
 - [x] shelf for screenshots and downloads
 - [x] desktops overview
+- [x] quick note
+- [x] airpods and mac battery (the pets get sleepy when the mac is low)
 - [ ] have the pet do different things as you hover over it

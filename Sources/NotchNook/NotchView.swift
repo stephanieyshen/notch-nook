@@ -13,6 +13,8 @@ struct NotchView: View {
     @ObservedObject var timer: FocusTimer
     @ObservedObject var mirror: CameraMirror
     @ObservedObject var shelf: ShelfModel
+    @ObservedObject var battery: MacBattery
+    @ObservedObject var note: QuickNote
 
     private let flare: CGFloat = 8   // little outward curve where the shape meets the menu bar
 
@@ -41,7 +43,12 @@ struct NotchView: View {
                     HStack {
                         TabBar(drawer: drawer, timer: timer)
                         Spacer()
-                        if drawer.tab != .timer { TimerBadge(timer: timer) }
+                        // Batteries sit by the AirPods button on the music tab; elsewhere, the running timer.
+                        if drawer.tab == .music {
+                            BatteryBadges(airPods: airPods, battery: battery)
+                        } else if drawer.tab != .timer {
+                            TimerBadge(timer: timer)
+                        }
                     }
                     .frame(height: notch.height)
                     .padding(.horizontal, flare + 12)
@@ -86,6 +93,7 @@ struct NotchView: View {
         switch drawer.tab {
         case .music: NowPlayingCard(player: player, pet: pet, airPods: airPods)
         case .timer: TimerCard(timer: timer)
+        case .note: NoteCard(note: note)
         case .shelf: ShelfCard(shelf: shelf, drawer: drawer)
         case .mirror: MirrorCard(mirror: mirror)
         }
