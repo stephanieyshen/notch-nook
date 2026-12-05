@@ -92,7 +92,7 @@ enum Multitouch {
             let ok = touches.load(fromByteOffset: stride, as: Int32.self) == frame
             trace("multitouch: touch layout %@", ok ? "ok" : "unexpected; three-finger swipes may misfire")
         }
-        let hit = detector.feed(fingers: fingers, x: fingers > 0 ? x / Double(fingers) : 0, y: fingers > 0 ? y / Double(fingers) : 0)
+        let hit = detector.feed(fingers: fingers, x: fingers > 0 ? x / Double(fingers) : 0, y: fingers > 0 ? y / Double(fingers) : 0, time: time)
         lock.unlock()
         guard let hit else { return }
         trace("multitouch: three-finger swipe %@", hit == .up ? "up" : "down")

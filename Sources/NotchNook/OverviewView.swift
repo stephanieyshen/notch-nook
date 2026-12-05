@@ -50,6 +50,10 @@ struct OverviewView: View {
                     Text("couldn't see your desktops")
                         .font(Storybook.font(16).italic())
                         .foregroundStyle(.white.opacity(0.6))
+                } else if overview.visibleSpaces.isEmpty {
+                    Text("nothing matches “\(overview.query)”")
+                        .font(Storybook.font(16).italic())
+                        .foregroundStyle(.white.opacity(0.6))
                 } else {
                     cards
                 }
@@ -77,6 +81,38 @@ struct OverviewView: View {
     }
 
     private var header: some View {
+        HStack(alignment: .top) {
+            dateAndSummary
+            Spacer(minLength: 20)
+            search
+        }
+    }
+
+    /// What's been typed; typing anywhere searches.
+    private var search: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Ink.paleBlue.opacity(0.7))
+            if overview.query.isEmpty {
+                Text("type to find a window or tab")
+                    .font(Storybook.font(13).italic())
+                    .foregroundStyle(.white.opacity(0.4))
+            } else {
+                Text(overview.query)
+                    .font(Storybook.font(14))
+                    .foregroundStyle(.white.opacity(0.92))
+                Text("\(overview.hits.count) · return to go")
+                    .font(Storybook.font(11).italic())
+                    .foregroundStyle(Ink.lilac.opacity(0.8))
+            }
+        }
+        .padding(.horizontal, 13).padding(.vertical, 7)
+        .background(Capsule().fill(Color.white.opacity(overview.query.isEmpty ? 0.05 : 0.1)))
+        .overlay(Capsule().strokeBorder(overview.query.isEmpty ? Ink.paleBlue.opacity(0.14) : Ink.lilac.opacity(0.5), lineWidth: 1))
+        .padding(.top, 8)
+    }
+
+    private var dateAndSummary: some View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             VStack(alignment: .leading, spacing: 6) {
                 Text(ctx.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
@@ -123,11 +159,11 @@ struct OverviewView: View {
 
     private var cards: some View {
         GeometryReader { geo in
-            let n = CGFloat(max(1, overview.spaces.count))
+            let n = CGFloat(max(1, overview.visibleSpaces.count))
             let width = min(250, max(180, (geo.size.width - 14 * (n - 1)) / n))
             ScrollView([.horizontal, .vertical], showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
-                    ForEach(overview.spaces) { space in
+                    ForEach(overview.visibleSpaces) { space in
                         SpaceCard(space: space, overview: overview, waiting: waiting)
                             .frame(width: width)
                     }
@@ -141,7 +177,7 @@ struct OverviewView: View {
 
     private var footer: some View {
         HStack(spacing: 14) {
-            Text("swipe down with three fingers again, press esc or click anywhere to tuck it away")
+            Text("type to search · swipe down again, press esc or click anywhere to tuck it away")
                 .font(Storybook.font(12).italic())
                 .foregroundStyle(.white.opacity(0.4))
             if !overview.canReadTitles {
@@ -232,8 +268,8 @@ struct WindowRow: View {
     private static let shownTabs = 6
 
     var body: some View {
-        let tabs = overview.tabs[window.id] ?? []
-        let open = overview.expanded.contains(window.id)
+        let tabs = overview.visibleTabs(for: window)
+        let open = overview.expanded.contains(window.id) || !overview.query.isEmpty
         VStack(alignment: .leading, spacing: 1) {
             row(id: "w\(window.id)", action: { overview.focus(window) }) {
                 HStack(spacing: 9) {
@@ -260,7 +296,7 @@ struct WindowRow: View {
             ForEach(open ? tabs : Array(tabs.prefix(Self.shownTabs))) { tab in
                 tabRow(tab)
             }
-            if tabs.count > Self.shownTabs {
+            if tabs.count > Self.shownTabs && overview.query.isEmpty {
                 Button {
                     if open { overview.expanded.remove(window.id) } else { overview.expanded.insert(window.id) }
                 } label: {
@@ -308,7 +344,7 @@ struct WindowRow: View {
             .padding(.horizontal, 8).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(overview.hovered == id ? Color.white.opacity(0.1)
+                .fill(overview.hovered == id || overview.selectedKey == id ? Color.white.opacity(0.1)
                       : isWaiting && id.hasPrefix("w") ? Ink.lilac.opacity(0.12) : .clear))
             .contentShape(Rectangle())
             .onTapGesture(perform: action)

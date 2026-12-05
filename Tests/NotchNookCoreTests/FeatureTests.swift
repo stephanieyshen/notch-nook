@@ -304,6 +304,22 @@ import Testing
         #expect(first == .up)
         #expect(second == .down)
     }
+
+    /// One swipe reported as two (lift detected mid-gesture) only counts once; a later one counts.
+    @Test func doubleReportIgnored() {
+        var d = ThreeFingerSwipe()
+        _ = d.feed(fingers: 3, x: 0.5, y: 0.6, time: 10.0)
+        let first = d.feed(fingers: 3, x: 0.5, y: 0.45, time: 10.1)
+        _ = d.feed(fingers: 0, x: 0, y: 0, time: 10.3)
+        _ = d.feed(fingers: 3, x: 0.5, y: 0.45, time: 10.4)
+        let echo = d.feed(fingers: 3, x: 0.5, y: 0.3, time: 10.5)
+        _ = d.feed(fingers: 0, x: 0, y: 0, time: 11.5)
+        _ = d.feed(fingers: 3, x: 0.5, y: 0.6, time: 12.0)
+        let next = d.feed(fingers: 3, x: 0.5, y: 0.45, time: 12.1)
+        #expect(first == .down)
+        #expect(echo == nil)
+        #expect(next == .down)
+    }
 }
 
 @Suite struct DesktopsTests {
@@ -325,5 +341,41 @@ import Testing
         let screen: [(frame: [Int], title: String?)] = [(full, "Mail"), (full, "Docs"), ([10, 10, 800, 600], nil)]
         let browser: [(frame: [Int], title: String)] = [(full, "Docs"), ([10, 10, 800, 600], "News"), (full, "Mail")]
         #expect(Desktops.match(browser: browser, screen: screen) == [1, 2, 0])
+    }
+}
+
+@Suite struct ClipHistoryTests {
+    let t0 = Date(timeIntervalSince1970: 0)
+
+    @Test func newestFirstNoRepeats() {
+        var clips = ClipHistory.adding("a", at: t0, to: [])
+        clips = ClipHistory.adding("b", at: t0, to: clips)
+        clips = ClipHistory.adding("a", at: t0, to: clips)
+        #expect(clips.map(\.text) == ["a", "b"])
+    }
+
+    @Test func blankIgnored() {
+        let clips = ClipHistory.adding("  \n", at: t0, to: [Clip(text: "x", copiedAt: t0)])
+        #expect(clips.map(\.text) == ["x"])
+    }
+
+    @Test func limitKeepsNewest() {
+        var clips: [Clip] = []
+        for i in 1...5 { clips = ClipHistory.adding("\(i)", at: t0, to: clips, limit: 3) }
+        #expect(clips.map(\.text) == ["5", "4", "3"])
+    }
+
+    @Test func previewIsOneLine() {
+        #expect(ClipHistory.preview("hello\n\n  world\tok") == "hello world ok")
+        #expect(ClipHistory.preview("abcdefgh", max: 5) == "abcd…")
+    }
+}
+
+@Suite struct SearchMatchTests {
+    @Test func allWordsAnywhere() {
+        #expect(SearchMatch.matches("gmail inbox", in: ["Inbox - Gmail", "Google Chrome"]))
+        #expect(SearchMatch.matches("CAFÉ", in: ["cafe menu"]))
+        #expect(!SearchMatch.matches("gmail drafts", in: ["Inbox - Gmail"]))
+        #expect(SearchMatch.matches("  ", in: ["anything"]))
     }
 }

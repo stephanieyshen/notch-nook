@@ -55,6 +55,75 @@ final class Overview: ObservableObject {
 
     func poke() { pokedAt = Date() }
 
+    // MARK: Search: type while the overview is up to filter windows and tabs; return jumps.
+
+    @Published private(set) var query = "" { didSet { selected = 0 } }
+    /// Index into `hits` that return opens (arrow keys move it).
+    @Published private(set) var selected = 0
+
+    /// Something a search can jump to: a window, or one tab in it.
+    struct Hit {
+        let window: OverviewWindow
+        let tab: BrowserTab?
+        var key: String { tab.map { "t\(window.id).\($0.index)" } ?? "w\(window.id)" }
+    }
+
+    private func windowMatches(_ w: OverviewWindow) -> Bool {
+        SearchMatch.matches(query, in: [w.title ?? "", w.app])
+    }
+
+    /// Tabs to list under a window: all of them, or while searching, the matching ones
+    /// (all of them when the window itself matches).
+    func visibleTabs(for w: OverviewWindow) -> [BrowserTab] {
+        let all = tabs[w.id] ?? []
+        guard !query.isEmpty, !windowMatches(w) else { return all }
+        return all.filter { SearchMatch.matches(query, in: [$0.title, $0.host]) }
+    }
+
+    /// Desktops with only the windows that match; desktops with none are left out.
+    var visibleSpaces: [OverviewSpace] {
+        guard !query.isEmpty else { return spaces }
+        return spaces.compactMap { space in
+            let windows = space.windows.filter { windowMatches($0) || !visibleTabs(for: $0).isEmpty }
+            return windows.isEmpty ? nil : OverviewSpace(id: space.id, name: space.name, isCurrent: space.isCurrent, windows: windows)
+        }
+    }
+
+    var hits: [Hit] {
+        guard !query.isEmpty else { return [] }
+        return visibleSpaces.flatMap(\.windows).flatMap { w -> [Hit] in
+            let own = windowMatches(w) ? [Hit(window: w, tab: nil)] : []
+            return own + (windowMatches(w) ? [] : visibleTabs(for: w).map { Hit(window: w, tab: $0) })
+        }
+    }
+
+    /// The row return would open, to highlight it.
+    var selectedKey: String? {
+        let hits = hits
+        return hits.indices.contains(selected) ? hits[selected].key : nil
+    }
+
+    /// Keys typed while the overview is up. Returns false for keys it leaves alone.
+    func handleKey(_ event: NSEvent) -> Bool {
+        if !event.modifierFlags.intersection([.command, .control]).isEmpty { return false }
+        switch event.keyCode {
+        case 53:   // esc: clear the search first, then tuck away
+            if query.isEmpty { hide() } else { query = "" }
+        case 36, 76:   // return
+            let hits = hits
+            if hits.indices.contains(selected) { focus(hits[selected].window, tab: hits[selected].tab) }
+        case 125: selected = min(selected + 1, max(0, hits.count - 1))   // ↓
+        case 126: selected = max(selected - 1, 0)   // ↑
+        case 51: if !query.isEmpty { query.removeLast() }   // delete
+        default:
+            guard let chars = event.characters, !chars.isEmpty,
+                  chars.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && $0.value < 0xF700 })
+            else { return false }
+            query += chars
+        }
+        return true
+    }
+
     func toggle() { isShown ? hide() : show() }
 
     func show() {
@@ -67,6 +136,7 @@ final class Overview: ObservableObject {
         guard isShown else { return }
         isShown = false
         hovered = nil
+        query = ""
         onShowChange?(false)
     }
 

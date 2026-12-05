@@ -16,16 +16,16 @@ final class DrawerModel: ObservableObject {
     @Published var dropTargeted = false
 
     enum Tab: CaseIterable {
-        case music, timer, note, shelf, mirror
+        case music, timer, note, clips, shelf, mirror
         var symbol: String {
             switch self {
-            case .music: "music.note"; case .timer: "hourglass"; case .note: "pencil.line"
+            case .music: "music.note"; case .timer: "hourglass"; case .note: "pencil.line"; case .clips: "doc.on.clipboard"
             case .shelf: "tray.full"; case .mirror: "person.crop.square"
             }
         }
         var title: String {
             switch self {
-            case .music: "Now playing"; case .timer: "Timer"; case .note: "Note"; case .shelf: "Shelf"; case .mirror: "Mirror"
+            case .music: "Now playing"; case .timer: "Timer"; case .note: "Note"; case .clips: "Clipboard"; case .shelf: "Shelf"; case .mirror: "Mirror"
             }
         }
     }
@@ -123,6 +123,7 @@ final class NotchController {
     let overview = Overview()
     let battery = MacBattery()
     let note = QuickNote()
+    let clipboard = ClipboardHistory()
     private let overviewPanel = OverviewPanel()
     private var dragPoll: Timer?
     /// The drag pasteboard's count when no button was held; a change means a drag started.
@@ -139,7 +140,7 @@ final class NotchController {
 
     func start() {
         let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods, waiting: waiting,
-                             timer: timer, mirror: mirror, shelf: shelf, battery: battery, note: note)
+                             timer: timer, mirror: mirror, shelf: shelf, battery: battery, note: note, clipboard: clipboard)
         let host = DropHostingView(rootView: root)
         host.onDragChange = { [weak self] inside in
             guard let self else { return }
@@ -160,6 +161,7 @@ final class NotchController {
         airPods.refresh()
         shelf.startWatching()
         startOverview()
+        clipboard.start()
 
         // Global mouse monitors don't see drags from other apps, so poll while a button is held:
         // a file dragged onto the notch opens the drawer on the shelf so it can be dropped there.
@@ -284,11 +286,11 @@ final class NotchController {
             return event
         }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            guard let self, event.keyCode == 53 else { return event }   // esc
+            guard let self else { return event }
+            // While the overview is up, keys search it (esc clears, then tucks it away).
             let handled = MainActor.assumeIsolated { () -> Bool in
                 guard self.overview.isShown else { return false }
-                self.overview.hide()
-                return true
+                return self.overview.handleKey(event)
             }
             return handled ? nil : event
         }) { monitors.append(m) }

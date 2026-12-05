@@ -15,6 +15,7 @@ struct NotchView: View {
     @ObservedObject var shelf: ShelfModel
     @ObservedObject var battery: MacBattery
     @ObservedObject var note: QuickNote
+    @ObservedObject var clipboard: ClipboardHistory
 
     private let flare: CGFloat = 8   // little outward curve where the shape meets the menu bar
 
@@ -94,6 +95,7 @@ struct NotchView: View {
         case .music: NowPlayingCard(player: player, pet: pet, airPods: airPods)
         case .timer: TimerCard(timer: timer)
         case .note: NoteCard(note: note)
+        case .clips: ClipboardCard(history: clipboard)
         case .shelf: ShelfCard(shelf: shelf, drawer: drawer)
         case .mirror: MirrorCard(mirror: mirror)
         }
