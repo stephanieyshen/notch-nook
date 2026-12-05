@@ -30,7 +30,7 @@ final class DrawerModel: ObservableObject {
         }
     }
 
-    static let openWidth: CGFloat = 460
+    static let openWidth: CGFloat = 500
     /// Height of the drawer below the notch.
     static let contentHeight: CGFloat = 112
     /// The mirror gets a taller drawer so there's a face-sized picture.
@@ -124,6 +124,7 @@ final class NotchController {
     let battery = MacBattery()
     let note = QuickNote()
     let clipboard = ClipboardHistory()
+    let videoSpeed = VideoSpeed()
     private let overviewPanel = OverviewPanel()
     private var dragPoll: Timer?
     /// The drag pasteboard's count when no button was held; a change means a drag started.
@@ -140,7 +141,7 @@ final class NotchController {
 
     func start() {
         let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods, waiting: waiting,
-                             timer: timer, mirror: mirror, shelf: shelf, battery: battery, note: note, clipboard: clipboard)
+                             timer: timer, mirror: mirror, shelf: shelf, battery: battery, note: note, clipboard: clipboard, videoSpeed: videoSpeed)
         let host = DropHostingView(rootView: root)
         host.onDragChange = { [weak self] inside in
             guard let self else { return }
@@ -200,8 +201,14 @@ final class NotchController {
         // Moving to another space or app some other way puts it away too.
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.overview.hide() }
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, self.overview.isShown else { return }
+                    let app = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.localizedName
+                    trace("overview: hidden by %@%@", name == NSWorkspace.activeSpaceDidChangeNotification ? "space change" : "app activation",
+                          app.map { " (\($0))" } ?? "")
+                    self.overview.hide()
+                }
             }
         }
     }

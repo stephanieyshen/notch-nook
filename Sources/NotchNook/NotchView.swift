@@ -16,6 +16,7 @@ struct NotchView: View {
     @ObservedObject var battery: MacBattery
     @ObservedObject var note: QuickNote
     @ObservedObject var clipboard: ClipboardHistory
+    @ObservedObject var videoSpeed: VideoSpeed
 
     private let flare: CGFloat = 8   // little outward curve where the shape meets the menu bar
 
@@ -46,7 +47,8 @@ struct NotchView: View {
                         Spacer()
                         // Batteries sit by the AirPods button on the music tab; elsewhere, the running timer.
                         if drawer.tab == .music {
-                            BatteryBadges(airPods: airPods, battery: battery)
+                            VideoSpeedPill(speed: videoSpeed)
+                            BatteryBadges(airPods: airPods, battery: battery, hidden: videoSpeed.note != nil)
                         } else if drawer.tab != .timer {
                             TimerBadge(timer: timer)
                         }

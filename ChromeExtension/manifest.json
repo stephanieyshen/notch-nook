@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Notch Nook video speed",
+  "version": "1.0",
+  "description": "Lets Notch Nook's 4× button reach videos inside embedded players, such as Google Drive's.",
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["speed.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_start"
+    }
+  ]
+}

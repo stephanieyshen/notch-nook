@@ -41,8 +41,14 @@ final class MacBattery: ObservableObject {
 struct BatteryBadges: View {
     @ObservedObject var airPods: AirPodsControl
     @ObservedObject var battery: MacBattery
+    /// Makes room for the 4× button's note for a moment.
+    var hidden = false
 
     var body: some View {
+        if !hidden { badges }
+    }
+
+    private var badges: some View {
         HStack(spacing: 8) {
             if let level = airPods.battery {
                 badge(symbol: "airpodspro", text: "\(level)%", low: level <= 20)

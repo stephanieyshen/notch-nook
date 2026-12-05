@@ -1,78 +1,122 @@
 # notch nook 🌙
 
-a little side project: a drawer that slides out of the mac notch.
+notch nook is a small macOS menu-bar app that turns the camera notch into a drawer. hovering over
+the notch opens the drawer; moving the pointer away or swiping up on the trackpad closes it. on
+macs without a notch, a small black pill at the top of the screen takes its place.
 
-so far it just shows what's playing on spotify. hover over the notch and you get the album
-art, song, artist, a progress bar, and play/pause/skip. move the mouse away or swipe up to
-close it.
+the drawer is home to two original characters, a round blue forest creature and its fuzzy friend,
+painted in soft pastel blues and purples. it is a personal side project and still early, so some
+rough edges are expected.
 
-a round little blue forest creature and its fuzzy friend live on the progress bar. they ride
-along with the song, hop when you press the buttons, leap over when you skip, and doze off when
-the music stops. tap them to say hi.
+## features
 
-when airpods with noise control are connected, a small airpods button next to the controls lets
-you switch between off, transparency, adaptive and noise cancellation.
+### now playing
 
-the little icons in the drawer's top-left corner switch tabs:
+the first tab shows the current spotify track: album art, title, artist, a progress bar and
+play/pause/skip controls. the two characters ride along the progress bar with the song, hop when a
+control is pressed, leap ahead on a skip and fall asleep when playback stops. they also become
+sleepy when the mac's battery is low and not charging.
 
-- **timer**: type what's next and when ("25", "1h30", "at 3:15pm"), and hit return. while it
-  runs, the task and the time left sit right beside the notch, so you always see when you need to
-  go. when it's up it glows until you hit done or snooze.
-- **note**: a tiny scratchpad that remembers what you jot down.
-- **clipboard**: your last 20 copies (text). click one to copy it again, hover for × to forget
-  it. anything a password manager marks as private is never kept.
-- **shelf**: new screenshots and downloads pin themselves here, and you can drag any file onto
-  the notch (or paste a copied screenshot with ⌘V) to keep it handy. drag things back out into
-  any app, on any desktop.
-- **mirror**: your camera, flipped like a mirror, so you don't have to open facetime to check
-  yourself. the camera only runs while the mirror tab is open.
+the top corner of this tab shows the battery level of the mac and of any connected airpods. when
+airpods with noise control are connected, a button cycles between off, transparency, adaptive and
+noise cancellation.
 
-swipe down with three fingers anywhere for **desktops**: a see-through overlay showing every desktop, its windows
-and your chrome tabs, with the pets sitting on the one you're on. click a window or tab to jump
-there, hover a tab for × to close it. just start typing to filter windows and tabs; arrows pick,
-return jumps, esc clears. if a coding agent is waiting on you, its project's window
-gets a little sparkle. swipe down again, press esc or click anywhere to put it away. (it uses swipe down because
-three fingers up is mission control. if you've turned on app exposé in trackpad settings, turn it
-off.) it's also in the ♪ menu.
+### 4× video speed
 
-on macs without a notch it shows a small black pill at the top of the screen instead.
+a 4× button sits beside the battery levels. it sets the video in chrome's front tab to four times
+normal speed, beyond the 2× limit of most players, and a second press returns it to normal. it
+requires chrome's View > Developer > Allow JavaScript from Apple Events setting. videos inside
+players embedded from another site, such as google drive's, also need the small helper extension
+in `ChromeExtension/` (see [setup](#setup)).
 
-it's early and probably a bit buggy, so heads up.
+### timer
 
-## trying it out
+the timer accepts a task and a duration or time of day, such as "25", "1h30" or "at 3:15pm".
+while it runs, the task and the remaining time are shown on either side of the closed notch.
+when time is up, the drawer glows and chimes until the timer is marked done or snoozed. the
+timer survives restarts.
 
-you'll need macOS 14 or newer, the spotify app, and swift (the xcode command line tools
-should be enough).
+### note
+
+a plain scratchpad that saves its contents automatically.
+
+### clipboard
+
+a history of the last 20 pieces of text copied anywhere on the mac, newest first, with the time
+each was copied. clicking an entry copies it again, and individual entries can be removed or the
+whole history cleared. items that password managers mark as concealed or transient are never
+recorded.
+
+### shelf
+
+the shelf keeps files close at hand. new screenshots and downloads are pinned automatically, and
+files can also be dropped onto the notch or pasted with ⌘V (including screenshots copied to the
+clipboard). pinned files can be dragged back out into any app, on any desktop. the shelf links to
+files where they already are rather than copying them.
+
+### mirror
+
+a mirrored view of the front camera for a quick check before a call. the camera runs only while
+this tab is open.
+
+### desktops overview
+
+a three-finger swipe down anywhere opens a translucent, full-screen overview of every desktop, its
+windows and the chrome tabs inside each window, with the characters sitting on the current
+desktop. clicking a window or tab switches to it, and tabs can be closed from the overview.
+typing filters the windows and tabs as each letter is entered; the arrow keys move the selection,
+return jumps to it and escape clears the search. when a coding agent is waiting for a reply, the
+window for its project is marked with a small sparkle.
+
+the overview uses a downward swipe because the upward three-finger swipe belongs to mission
+control. it can also be opened from the ♪ menu-bar icon, and it closes on another swipe down,
+escape or a click on the background.
+
+## setup
+
+notch nook requires macOS 14 or later, the spotify desktop app and swift (the xcode command line
+tools are sufficient).
 
 ```sh
-scripts/build-app.sh --run
+scripts/build-app.sh --run   # build the app bundle and open it
+swift build                  # build only
+scripts/test.sh              # run the tests
 ```
 
-the first time, macOS asks whether notch nook can control spotify. it needs that to work.
-if you said no, the drawer has a button that opens the settings page.
+`scripts/test.sh` is used instead of plain `swift test`, which cannot locate the testing plugin
+when only the command line tools are installed.
 
-to quit, click the ♪ in the menu bar.
+on first launch, macOS asks for permission to control spotify, which the now-playing tab depends
+on. a few features ask for further permissions when first used:
 
-## the code
+- **accessibility**: switching airpods modes and raising windows from the desktops overview
+- **screen recording**: reading window titles for the desktops overview (only the titles are read)
+- **camera**: the mirror tab
 
-```sh
-swift build       # build
-scripts/test.sh   # tests (plain `swift test` can't find the testing plugin with only the CLT)
-```
+for the 4× button, chrome needs View > Developer > Allow JavaScript from Apple Events. to reach
+videos in embedded players such as google drive's, load the helper extension: open
+`chrome://extensions`, turn on developer mode, choose "load unpacked" and select the
+`ChromeExtension` folder. the extension only listens for notch nook's speed message and changes
+nothing else.
 
-- `Sources/NotchNook/`: the app (the drawer, the pet, and the spotify part)
-- `Sources/NotchNookCore/`: small helper logic, with tests
+notch nook can be quit from the ♪ menu-bar icon.
 
-## things i'd like to add
+## code
+
+- `Sources/NotchNook/`: the app: the drawer and its tabs, the characters, and the desktops overview
+- `Sources/NotchNookCore/`: self-contained logic such as parsing and gesture detection, with tests
+- `ChromeExtension/`: the optional helper for the 4× button
+
+## roadmap
 
 - [x] now playing
-- [x] a tiny creature that bobs to the music and naps when it stops
-- [x] timer that stays beside the notch
+- [x] characters that ride the progress bar and nap when the music stops
+- [x] timer beside the notch
 - [x] mirror
 - [x] shelf for screenshots and downloads
-- [x] desktops overview
-- [x] quick note
+- [x] desktops overview, with search
+- [x] note
 - [x] clipboard history
-- [x] search in the desktops overview
-- [x] airpods and mac battery (the pets get sleepy when the mac is low)
-- [ ] have the pet do different things as you hover over it
+- [x] airpods and mac battery
+- [x] 4× video speed
+- [ ] characters that react when hovered over
