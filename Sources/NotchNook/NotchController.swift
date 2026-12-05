@@ -16,21 +16,21 @@ final class DrawerModel: ObservableObject {
     @Published var dropTargeted = false
 
     enum Tab: CaseIterable {
-        case music, timer, note, clips, shelf, mirror
+        case music, lyrics, timer, clips, shelf, mirror
         var symbol: String {
             switch self {
-            case .music: "music.note"; case .timer: "hourglass"; case .note: "pencil.line"; case .clips: "doc.on.clipboard"
+            case .music: "music.note"; case .lyrics: "quote.bubble"; case .timer: "hourglass"; case .clips: "doc.on.clipboard"
             case .shelf: "tray.full"; case .mirror: "person.crop.square"
             }
         }
         var title: String {
             switch self {
-            case .music: "Now playing"; case .timer: "Timer"; case .note: "Note"; case .clips: "Clipboard"; case .shelf: "Shelf"; case .mirror: "Mirror"
+            case .music: "Now playing"; case .lyrics: "Lyrics"; case .timer: "Timer"; case .clips: "Clipboard"; case .shelf: "Shelf"; case .mirror: "Mirror"
             }
         }
     }
 
-    static let openWidth: CGFloat = 500
+    static let openWidth: CGFloat = 520
     /// Height of the drawer below the notch.
     static let contentHeight: CGFloat = 112
     /// The mirror gets a taller drawer so there's a face-sized picture.
@@ -122,9 +122,9 @@ final class NotchController {
     let shelf = ShelfModel()
     let overview = Overview()
     let battery = MacBattery()
-    let note = QuickNote()
     let clipboard = ClipboardHistory()
     let videoSpeed = VideoSpeed()
+    let lyrics = LyricsModel()
     private let overviewPanel = OverviewPanel()
     private var dragPoll: Timer?
     /// The drag pasteboard's count when no button was held; a change means a drag started.
@@ -141,7 +141,7 @@ final class NotchController {
 
     func start() {
         let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods, waiting: waiting,
-                             timer: timer, mirror: mirror, shelf: shelf, battery: battery, note: note, clipboard: clipboard, videoSpeed: videoSpeed)
+                             timer: timer, mirror: mirror, shelf: shelf, battery: battery, clipboard: clipboard, videoSpeed: videoSpeed, lyrics: lyrics)
         let host = DropHostingView(rootView: root)
         host.onDragChange = { [weak self] inside in
             guard let self else { return }
@@ -177,7 +177,15 @@ final class NotchController {
                     self?.mirror.setActive(open && tab == .mirror)
                     self?.fitPanel(to: tab)
                     // So ⌘V reaches the shelf without clicking it first; handed back on close.
-                    if open && (tab == .shelf || tab == .note) { self?.panel.makeKey() }
+                    if open && tab == .shelf { self?.panel.makeKey() }
+                }
+            }
+            .store(in: &subscriptions)
+        // Lyrics are looked up only while their tab is open, once per song.
+        drawer.$isOpen.combineLatest(drawer.$tab, player.$snapshot.map { $0?.track })
+            .sink { [weak self] open, tab, track in
+                MainActor.assumeIsolated {
+                    if open && tab == .lyrics { self?.lyrics.load(for: track) }
                 }
             }
             .store(in: &subscriptions)

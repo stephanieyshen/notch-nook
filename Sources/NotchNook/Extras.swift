@@ -69,38 +69,3 @@ struct BatteryBadges: View {
         .foregroundStyle(low ? Ink.blush.opacity(0.9) : Ink.paleBlue.opacity(0.6))
     }
 }
-
-/// A scratchpad that remembers what you jot down.
-@MainActor
-final class QuickNote: ObservableObject {
-    @Published var text: String {
-        didSet { UserDefaults.standard.set(text, forKey: "note.text") }
-    }
-
-    init() { text = UserDefaults.standard.string(forKey: "note.text") ?? "" }
-}
-
-struct NoteCard: View {
-    @ObservedObject var note: QuickNote
-
-    var body: some View {
-        TextEditor(text: $note.text)
-            .font(Storybook.font(14))
-            .foregroundStyle(.white.opacity(0.88))
-            .scrollContentBackground(.hidden)
-            .scrollIndicators(.never)
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.05))
-            )
-            .overlay(alignment: .topLeading) {
-                if note.text.isEmpty {
-                    Text("jot something down…")
-                        .font(Storybook.font(14).italic())
-                        .foregroundStyle(.white.opacity(0.35))
-                        .padding(.horizontal, 13).padding(.vertical, 6)
-                        .allowsHitTesting(false)
-                }
-            }
-    }
-}

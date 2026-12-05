@@ -379,3 +379,41 @@ import Testing
         #expect(SearchMatch.matches("  ", in: ["anything"]))
     }
 }
+
+@Suite struct LyricsTests {
+    @Test func parsesTagsAndSorts() {
+        let lrc = """
+        [ar:Someone]
+        [00:12.50]second
+        [00:03.00][01:00.00]first and again
+        [00:20:25] colon hundredths
+        no tag here
+        """
+        let lines = Lyrics.parse(lrc: lrc)
+        #expect(lines.map(\.time) == [3, 12.5, 20.25, 60])
+        #expect(lines.map(\.text) == ["first and again", "second", "colon hundredths", "first and again"])
+    }
+
+    @Test func currentLine() {
+        let lines = [LyricLine(time: 3, text: "a"), LyricLine(time: 10, text: "b"), LyricLine(time: 20, text: "c")]
+        #expect(Lyrics.index(at: 1, in: lines) == nil)
+        #expect(Lyrics.index(at: 3, in: lines) == 0)
+        #expect(Lyrics.index(at: 15, in: lines) == 1)
+        #expect(Lyrics.index(at: 99, in: lines) == 2)
+        #expect(Lyrics.index(at: 5, in: []) == nil)
+    }
+}
+
+@Suite struct PlaybackRateTests {
+    @Test func snapsToQuarters() {
+        #expect(PlaybackRate.snap(1.13) == 1.25)
+        #expect(PlaybackRate.snap(0) == 0.25)
+        #expect(PlaybackRate.snap(9) == 4)
+    }
+
+    @Test func labels() {
+        #expect(PlaybackRate.label(1) == "1×")
+        #expect(PlaybackRate.label(1.5) == "1.5×")
+        #expect(PlaybackRate.label(0.25) == "0.25×")
+    }
+}

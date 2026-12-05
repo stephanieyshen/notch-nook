@@ -220,13 +220,21 @@ struct ShelfCard: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(shelf.items, id: \.self) { url in
-                            ShelfItemView(url: url, image: shelf.thumbnails[url], shelf: shelf)
+                VStack(alignment: .trailing, spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(shelf.items, id: \.self) { url in
+                                ShelfItemView(url: url, image: shelf.thumbnails[url], shelf: shelf)
+                            }
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                    // Unpins everything; the files themselves stay where they are.
+                    Button("clear all", action: shelf.clear)
+                        .buttonStyle(.plain)
+                        .font(Storybook.font(11).italic())
+                        .foregroundStyle(Ink.lilac.opacity(0.7))
+                        .help("Unpin everything (files stay where they are)")
                 }
             }
         }

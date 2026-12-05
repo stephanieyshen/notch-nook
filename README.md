@@ -13,18 +13,29 @@ rough edges are expected.
 ### now playing
 
 the first tab shows the current spotify track: album art, title, artist, a progress bar and
-play/pause/skip controls. the two characters ride along the progress bar with the song, hop when a
-control is pressed, leap ahead on a skip and fall asleep when playback stops. they also become
-sleepy when the mac's battery is low and not charging.
+play/pause/skip controls. while a song plays, the played part of the progress bar is a thin line that
+carries a calm, steady wave that drifts along it and settles flat when playback pauses, and soft swells in the album's colour drift
+along the bottom of the drawer. the two characters ride the bar with the
+song, hop when a control is pressed, leap ahead on a skip and fall asleep when playback stops. they
+also become sleepy when the mac's battery is low and not charging.
 
 the top corner of this tab shows the battery level of the mac and of any connected airpods. when
 airpods with noise control are connected, a button cycles between off, transparency, adaptive and
 noise cancellation.
 
+### lyrics
+
+the lyrics tab shows the words of the current spotify song in time with the music. the lyrics scroll
+upward as the song moves on, with the line being sung held in the centre with a soft glow and the
+surrounding lines smaller, in italics and fading towards the edges. songs without synced lyrics show their plain lyrics instead. lyrics come from
+[lrclib](https://lrclib.net), a free and open lyrics database; only the song's title, artist, album
+and length are sent, and only while the tab is open.
+
 ### 4× video speed
 
 a 4× button sits beside the battery levels. it sets the video in chrome's front tab to four times
-normal speed, beyond the 2× limit of most players, and a second press returns it to normal. it
+normal speed, beyond the 2× limit of most players, and a second press returns it to normal.
+hovering over the button reveals a slider for any speed from 0.25× to 4×, in quarter steps. it
 requires chrome's View > Developer > Allow JavaScript from Apple Events setting. videos inside
 players embedded from another site, such as google drive's, also need the small helper extension
 in `ChromeExtension/` (see [setup](#setup)).
@@ -35,10 +46,6 @@ the timer accepts a task and a duration or time of day, such as "25", "1h30" or 
 while it runs, the task and the remaining time are shown on either side of the closed notch.
 when time is up, the drawer glows and chimes until the timer is marked done or snoozed. the
 timer survives restarts.
-
-### note
-
-a plain scratchpad that saves its contents automatically.
 
 ### clipboard
 
@@ -52,7 +59,8 @@ recorded.
 the shelf keeps files close at hand. new screenshots and downloads are pinned automatically, and
 files can also be dropped onto the notch or pasted with ⌘V (including screenshots copied to the
 clipboard). pinned files can be dragged back out into any app, on any desktop. the shelf links to
-files where they already are rather than copying them.
+files where they already are rather than copying them, so unpinning a file or clearing the whole
+shelf with "clear all" leaves the files themselves in place.
 
 ### mirror
 
@@ -74,8 +82,8 @@ escape or a click on the background.
 
 ## setup
 
-notch nook requires macOS 14 or later, the spotify desktop app and swift (the xcode command line
-tools are sufficient).
+notch nook requires macOS 14 or later, the spotify desktop app and swift (the xcode command line tools are
+sufficient).
 
 ```sh
 scripts/build-app.sh --run   # build the app bundle and open it
@@ -115,8 +123,9 @@ notch nook can be quit from the ♪ menu-bar icon.
 - [x] mirror
 - [x] shelf for screenshots and downloads
 - [x] desktops overview, with search
-- [x] note
 - [x] clipboard history
 - [x] airpods and mac battery
-- [x] 4× video speed
+- [x] 4× video speed, with a speed slider
+- [x] synced lyrics
+- [x] a gently waving progress line
 - [ ] characters that react when hovered over

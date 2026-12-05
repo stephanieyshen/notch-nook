@@ -14,9 +14,9 @@ struct NotchView: View {
     @ObservedObject var mirror: CameraMirror
     @ObservedObject var shelf: ShelfModel
     @ObservedObject var battery: MacBattery
-    @ObservedObject var note: QuickNote
     @ObservedObject var clipboard: ClipboardHistory
     @ObservedObject var videoSpeed: VideoSpeed
+    let lyrics: LyricsModel
 
     private let flare: CGFloat = 8   // little outward curve where the shape meets the menu bar
 
@@ -48,7 +48,7 @@ struct NotchView: View {
                         // Batteries sit by the AirPods button on the music tab; elsewhere, the running timer.
                         if drawer.tab == .music {
                             VideoSpeedPill(speed: videoSpeed)
-                            BatteryBadges(airPods: airPods, battery: battery, hidden: videoSpeed.note != nil)
+                            BatteryBadges(airPods: airPods, battery: battery, hidden: videoSpeed.note != nil || videoSpeed.hovering)
                         } else if drawer.tab != .timer {
                             TimerBadge(timer: timer)
                         }
@@ -95,8 +95,8 @@ struct NotchView: View {
     @ViewBuilder private var content: some View {
         switch drawer.tab {
         case .music: NowPlayingCard(player: player, pet: pet, airPods: airPods)
+        case .lyrics: LyricsCard(player: player, lyrics: lyrics)
         case .timer: TimerCard(timer: timer)
-        case .note: NoteCard(note: note)
         case .clips: ClipboardCard(history: clipboard)
         case .shelf: ShelfCard(shelf: shelf, drawer: drawer)
         case .mirror: MirrorCard(mirror: mirror)
@@ -107,7 +107,7 @@ struct NotchView: View {
     @ViewBuilder private var dreamy: some View {
         if drawer.isOpen {
             // Album colour and a warm haze for music; pastel blue and lilac for the timer and mirror.
-            let music = drawer.tab == .music
+            let music = drawer.tab == .music || drawer.tab == .lyrics
             let album = player.accent.map { Color(nsColor: $0) } ?? Color(red: 1, green: 0.85, blue: 0.65)
             let accent = music ? album : timer.isRinging ? Ink.lilac : Ink.periwinkle
             let haze = music ? Color(red: 1, green: 0.88, blue: 0.7) : Ink.lilac
@@ -115,6 +115,10 @@ struct NotchView: View {
                 RadialGradient(colors: [accent.opacity(0.4), .clear], center: .bottomLeading, startRadius: 10, endRadius: 340)
                 RadialGradient(colors: [haze.opacity(music ? 0.12 : 0.16), .clear],
                                center: UnitPoint(x: 0.8, y: 1.1), startRadius: 0, endRadius: 220)
+                if music {
+                    MusicWaves(tint: album, pet: pet, playing: player.snapshot?.state == .playing)
+                        .transition(.opacity)
+                }
                 DreamyBackdrop(tint: accent.opacity(0.9))
             }
             .animation(.easeInOut(duration: 0.8), value: player.accent)
@@ -246,11 +250,23 @@ struct ProgressRow: View {
             HStack(spacing: 8) {
                 Text(formatTime(snapshot.position(at: context.date)))
                 GeometryReader { geo in
+                    let playhead = geo.size.width * progress
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.15))
-                        Capsule().fill(tint).frame(width: geo.size.width * progress)
+                        // What's left of the song: a calm, faint line.
+                        Capsule().fill(Color.white.opacity(0.18))
+                            .frame(width: max(0, geo.size.width - playhead), height: 2.5)
+                            .offset(x: playhead)
+                        // What's been played: a thin line with a calm, steady wave drifting along it,
+                        // easing flat when the song pauses and right where the pets stand.
+                        let level = pet.waveLevel(playing: snapshot.state == .playing, now: context.date)
+                        let t = context.date.timeIntervalSinceReferenceDate
+                        Canvas { ctx, size in
+                            ctx.stroke(wave(playhead: playhead, mid: size.height / 2, level: level, t: t), with: .color(tint),
+                                       style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        }
+                        .frame(height: 12)
                     }
-                    // The pet stands on the bar at the playhead.
+                    .frame(height: 4)
                     .overlay(alignment: .bottomLeading) {
                         petLayer(barWidth: geo.size.width, progress: progress, now: context.date)
                     }
@@ -264,6 +280,18 @@ struct ProgressRow: View {
     }
 
     private static let petBox = CGSize(width: 48, height: 52)
+
+    /// The played line: one gentle sine wave, slowly drifting.
+    private func wave(playhead: Double, mid: Double, level: Double, t: Double) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: mid))
+        for x in stride(from: 0.0, through: playhead, by: 2) {
+            let taper = min(1, (playhead - x) / 16) * min(1, x / 12)
+            path.addLine(to: CGPoint(x: x, y: mid - sin(x / 46 * 2 * .pi - t * 2) * 2.5 * level * taper))
+        }
+        path.addLine(to: CGPoint(x: playhead, y: mid))
+        return path
+    }
 
     private func petLayer(barWidth: CGFloat, progress: Double, now: Date) -> some View {
         let playhead = barWidth * progress

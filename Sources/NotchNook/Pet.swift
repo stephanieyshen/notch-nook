@@ -29,6 +29,18 @@ final class Pet {
         friend.hop(at: Date().addingTimeInterval(0.1), height: 9)
     }
 
+    private var waves = 0.0
+    private var wavesAt: Date?
+
+    /// 0...1: how lively the music waves are. Swells up while playing and settles when paused,
+    /// over about a second. Safe to call several times a frame.
+    func waveLevel(playing: Bool, now: Date) -> Double {
+        let dt = wavesAt.map { min(0.25, max(0, now.timeIntervalSince($0))) } ?? 0
+        wavesAt = now
+        waves += ((playing ? 1 : 0) - waves) * min(1, dt * 2.5)
+        return waves
+    }
+
     func update(targetX: Double, now: Date) -> (x: Double, lift: Double) {
         motion.update(targetX: targetX, now: now)
     }
@@ -309,6 +321,47 @@ struct FriendPainter {
 }
 
 /// Slow, out-of-focus motes of light drifting up through the drawer, tinted by the album.
+/// Soft layered swells along the bottom of the drawer, tinted with the album's colour. They roll
+/// while music plays and settle into a slow drift when it stops.
+struct MusicWaves: View {
+    let tint: Color
+    let pet: Pet
+    let playing: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+            let now = timeline.date
+            let level = pet.waveLevel(playing: playing, now: now)
+            Canvas { ctx, size in
+                let t = now.timeIntervalSinceReferenceDate
+                ctx.addFilter(.blur(radius: 1.5))
+                let layers: [(base: Double, amp: Double, length: Double, speed: Double, alpha: Double)] = [
+                    (0.62, 6, 320, 0.22, 0.10), (0.72, 4.5, 250, -0.3, 0.09), (0.82, 3.5, 190, 0.4, 0.08),
+                ]
+                for (i, layer) in layers.enumerated() {
+                    let breathe = 0.8 + 0.2 * sin(t * 0.35 + Double(i) * 1.7)
+                    let amp = layer.amp * (0.25 + 0.75 * level) * breathe
+                    let phase = t * layer.speed * 2
+                    var path = Path()
+                    path.move(to: CGPoint(x: 0, y: size.height))
+                    for x in stride(from: 0.0, through: size.width, by: 3) {
+                        let y = size.height * layer.base + sin(x / layer.length * 2 * .pi + phase) * amp
+                            + sin(x / (layer.length * 1.9) - phase * 0.6) * amp * 0.3
+                        path.addLine(to: CGPoint(x: x, y: y))
+                    }
+                    path.addLine(to: CGPoint(x: size.width, y: size.height))
+                    path.closeSubpath()
+                    ctx.fill(path, with: .linearGradient(
+                        Gradient(colors: [tint.opacity(layer.alpha * (0.6 + 0.4 * level)), tint.opacity(0.01)]),
+                        startPoint: CGPoint(x: 0, y: size.height * layer.base - amp),
+                        endPoint: CGPoint(x: 0, y: size.height)))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 struct DreamyBackdrop: View {
     let tint: Color
 
