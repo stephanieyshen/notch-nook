@@ -14,4 +14,10 @@ public enum Battery {
         guard let percent else { return false }
         return percent <= 20 && !charging
     }
+
+    /// The charger just went in: on power now, and known to have been off it before
+    /// (not just the first reading at launch).
+    public static func justPluggedIn(was: Bool?, now: Bool) -> Bool {
+        was == false && now
+    }
 }

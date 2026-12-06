@@ -243,6 +243,13 @@ import Testing
 }
 
 @Suite struct BatteryTests {
+    @Test func pluggingInIsNoticedOnlyOnTheChange() {
+        #expect(Battery.justPluggedIn(was: false, now: true))
+        #expect(!Battery.justPluggedIn(was: true, now: true))
+        #expect(!Battery.justPluggedIn(was: nil, now: true))   // already plugged in at launch
+        #expect(!Battery.justPluggedIn(was: true, now: false))
+    }
+
     @Test func earbudsShowTheLowerBud() { #expect(Battery.headphoneLevel(left: 60, right: 2, single: 0, combined: 0) == 2) }
     @Test func oneBudKnown() { #expect(Battery.headphoneLevel(left: 0, right: 80, single: 0, combined: 0) == 80) }
     @Test func overEars() { #expect(Battery.headphoneLevel(left: 0, right: 0, single: 93, combined: 0) == 93) }

@@ -8,15 +8,46 @@ import NotchNookCore
 final class MacBattery: ObservableObject {
     @Published private(set) var percent: Int?
     @Published private(set) var charging = false
+    /// True for a few seconds after the charger goes in, for the little celebration by the notch.
+    @Published private(set) var justPluggedIn = false
+    private(set) var pluggedInAt = Date.distantPast
     var isLow: Bool { Battery.isLow(percent: percent, charging: charging) }
 
     private var ticker: Timer?
+    private var onPower: Bool?
+    private var celebration: DispatchWorkItem?
 
     init() {
         read()
         ticker = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.read() }
         }
+        // macOS says right away when the power source changes, so plugging in shows at once.
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        if let source = IOPSNotificationCreateRunLoopSource({ context in
+            guard let context else { return }
+            let battery = Unmanaged<MacBattery>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated { battery.read() }
+        }, context)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode)
+        }
+    }
+
+
+
+    private func noticePower(_ now: Bool) {
+        defer { onPower = now }
+        if onPower != now { trace("battery: %@", now ? "on power" : "on battery") }
+        guard Battery.justPluggedIn(was: onPower, now: now) else {
+            if !now { celebration?.cancel(); justPluggedIn = false }
+            return
+        }
+        pluggedInAt = Date()
+        justPluggedIn = true
+        celebration?.cancel()
+        let done = DispatchWorkItem { [weak self] in self?.justPluggedIn = false }
+        celebration = done
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: done)
     }
 
     func read() {
@@ -31,6 +62,7 @@ final class MacBattery: ObservableObject {
             let c = (d[kIOPSIsChargingKey] as? Bool ?? false) || d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
             if p != percent { percent = p }
             if c != charging { charging = c }
+            noticePower(d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue)
             return
         }
         percent = nil   // a desktop Mac

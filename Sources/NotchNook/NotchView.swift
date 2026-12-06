@@ -23,7 +23,8 @@ struct NotchView: View {
     var body: some View {
         let open = drawer.isOpen
         let notch = drawer.notchSize
-        let ears = !open && timer.isActive
+        let plugged = !open && battery.justPluggedIn
+        let ears = !open && (timer.isActive || plugged)
         let width = open ? DrawerModel.openWidth : notch.width + flare * 2 + (ears ? DrawerModel.earWidth * 2 : 0)
         let height = open ? notch.height + DrawerModel.contentHeight(for: drawer.tab) : notch.height
         let shape = DrawerShape(flare: flare, bottomRadius: open ? 24 : 10)
@@ -36,7 +37,10 @@ struct NotchView: View {
                     // On Macs without a notch, keep the closed pill subtle.
                     .opacity(open || drawer.hasHardwareNotch || ears ? 1 : 0.85)
 
-                if ears {
+                if plugged {
+                    ChargeEars(battery: battery, notchWidth: notch.width, height: notch.height)
+                        .transition(.opacity)
+                } else if ears {
                     TimerEars(timer: timer, notchWidth: notch.width, height: notch.height)
                         .transition(.opacity)
                 }

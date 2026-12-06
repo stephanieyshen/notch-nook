@@ -345,3 +345,58 @@ struct Pill: View {
         .buttonStyle(PressStyle())
     }
 }
+
+/// Beside the closed notch for a few seconds after the charger goes in: the creature hops for
+/// joy on the left, and on the right the battery level fills in with a soft glow.
+struct ChargeEars: View {
+    @ObservedObject var battery: MacBattery
+    let notchWidth: CGFloat
+    let height: CGFloat
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            let age = ctx.date.timeIntervalSince(battery.pluggedInAt)
+            // The level fills in over the first second, easing out.
+            let fill = 1 - pow(1 - min(1, age / 1.1), 3)
+            let level = Double(battery.percent ?? 100) / 100
+            HStack(spacing: 0) {
+                Canvas { g, size in
+                    // Once the notch has widened: three big happy hops, each a little lower, then it
+                    // stands beaming. (Lift is in the painter's units, before the scale below.)
+                    let hopping = max(0, age - 0.35) / 0.5
+                    let n = hopping.rounded(.down)
+                    let k = hopping - n
+                    let lift = n < 3 ? sin(k * .pi) * 22 * (1 - n * 0.25) : 0
+                    g.translateBy(x: size.width / 2, y: size.height - 1)
+                    g.scaleBy(x: 0.5, y: 0.5)
+                    PetPainter(mood: .happy, lift: lift, t: t).paint(&g, center: .zero)
+                }
+                .frame(width: DrawerModel.earWidth - 8, height: height)
+                Spacer().frame(width: notchWidth + 8)
+                HStack(spacing: 3) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                        .scaleEffect(1 + 0.15 * sin(t * 4))
+                    Text("\(Int((level * fill * 100).rounded()))%")
+                        .monospacedDigit()
+                }
+                .font(Storybook.font(12, .medium))
+                .foregroundStyle(Ink.paleBlue)
+                .shadow(color: Ink.paleBlue.opacity(0.5), radius: 4)
+                .frame(width: DrawerModel.earWidth - 8)
+            }
+            .frame(height: height)
+            .overlay(alignment: .bottomTrailing) {
+                // The level as a soft line under the percentage.
+                Capsule()
+                    .fill(Ink.paleBlue)
+                    .frame(width: max(2, (DrawerModel.earWidth - 24) * level * fill), height: 2)
+                    .shadow(color: Ink.paleBlue.opacity(0.7), radius: 3)
+                    .frame(width: DrawerModel.earWidth - 24, alignment: .leading)
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 2)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}

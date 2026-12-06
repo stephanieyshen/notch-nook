@@ -19,6 +19,10 @@ along the bottom of the drawer. the two characters ride the bar with the
 song, hop when a control is pressed, leap ahead on a skip and fall asleep when playback stops. they
 also become sleepy when the mac's battery is low and not charging.
 
+when the charger is plugged in, the closed notch briefly grows to either side: the blue creature
+hops for joy on the left, and on the right a small bolt appears beside the battery level, which
+counts up as a soft line fills beneath it. it fades away after a few seconds.
+
 the top corner of this tab shows the battery level of the mac and of any connected airpods. when
 airpods with noise control are connected, a button cycles between off, transparency, adaptive and
 noise cancellation.
