@@ -70,6 +70,11 @@ clipboard). pinned files can be dragged back out into any app, on any desktop. t
 files where they already are rather than copying them, so unpinning a file or clearing the whole
 shelf with "clear all" leaves the files themselves in place.
 
+several files can be taken out at once. hovering over a file shows a small circle that selects it;
+⌘-clicking a file, or dragging a box across the empty space around the files, does the same.
+dragging any selected file then carries the whole selection together, and the selected files can
+also be unpinned in one go.
+
 ### mirror
 
 a mirrored view of the front camera for a quick check before a call. the camera runs only while

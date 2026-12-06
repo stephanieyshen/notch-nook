@@ -424,3 +424,26 @@ import Testing
         #expect(PlaybackRate.label(0.25) == "0.25×")
     }
 }
+
+@Suite struct ShelfSelectionTests {
+    @Test func toggles() {
+        #expect(ShelfSelection.toggling("a", in: []) == ["a"])
+        #expect(ShelfSelection.toggling("a", in: ["a", "b"]) == ["b"])
+    }
+
+    @Test func boxPicksWhatItTouches() {
+        let frames = ["a": CGRect(x: 0, y: 0, width: 70, height: 80),
+                      "b": CGRect(x: 80, y: 0, width: 70, height: 80),
+                      "c": CGRect(x: 160, y: 0, width: 70, height: 80)]
+        // Dragged right to left, from the gap after c into the middle of b.
+        #expect(ShelfSelection.inBox(from: CGPoint(x: 240, y: 90), to: CGPoint(x: 120, y: 40), frames: frames) == ["b", "c"])
+        #expect(ShelfSelection.inBox(from: CGPoint(x: 75, y: 85), to: CGPoint(x: 78, y: 90), frames: frames).isEmpty)
+        #expect(ShelfSelection.inBox(from: CGPoint(x: 5, y: 5), to: CGPoint(x: 5, y: 5), frames: frames).isEmpty)
+    }
+
+    @Test func dragCarriesSelectionInShelfOrder() {
+        let order = ["a", "b", "c", "d"]
+        #expect(ShelfSelection.dragged("c", selection: ["d", "a", "c"], order: order) == ["a", "c", "d"])
+        #expect(ShelfSelection.dragged("b", selection: ["d", "a"], order: order) == ["b"])
+    }
+}

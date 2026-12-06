@@ -14,6 +14,21 @@ final class ShelfModel: ObservableObject {
     @Published private(set) var lastAddedAt: Date?
     /// The item under the pointer (shows its × button).
     @Published var hovered: URL?
+    /// Files picked for dragging out (or unpinning) together.
+    @Published var selected: Set<URL> = []
+    /// The selection box being dragged across the row, and where each item sits in it.
+    @Published var box: CGRect?
+    var itemFrames: [URL: CGRect] = [:]
+
+    func toggle(_ url: URL) { selected = ShelfSelection.toggling(url, in: selected) }
+
+    /// What a drag starting on `url` carries: the whole selection if it's part of it.
+    func dragged(from url: URL) -> [URL] { ShelfSelection.dragged(url, selection: selected, order: items) }
+
+    func unpinSelected() {
+        for url in items where selected.contains(url) { remove(url) }
+        selected = []
+    }
 
     static let limit = 24
     private let defaults = UserDefaults.standard
@@ -87,6 +102,7 @@ final class ShelfModel: ObservableObject {
 
     func remove(_ url: URL) {
         items.removeAll { $0 == url }
+        selected.remove(url)
         thumbnails[url] = nil
         deleteIfOurs(url)
         save()
@@ -95,6 +111,7 @@ final class ShelfModel: ObservableObject {
     func clear() {
         items.forEach(deleteIfOurs)
         items = []
+        selected = []
         thumbnails = [:]
         save()
     }
@@ -221,20 +238,8 @@ struct ShelfCard: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .trailing, spacing: 0) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(shelf.items, id: \.self) { url in
-                                ShelfItemView(url: url, image: shelf.thumbnails[url], shelf: shelf)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    // Unpins everything; the files themselves stay where they are.
-                    Button("clear all", action: shelf.clear)
-                        .buttonStyle(.plain)
-                        .font(Storybook.font(11).italic())
-                        .foregroundStyle(Ink.lilac.opacity(0.7))
-                        .help("Unpin everything (files stay where they are)")
+                    ShelfRow(shelf: shelf)
+                    footer
                 }
             }
         }
@@ -245,10 +250,90 @@ struct ShelfCard: View {
                 .animation(.easeOut(duration: 0.15), value: drawer.dropTargeted)
         )
         .onAppear { shelf.prune() }
+        .onDisappear { shelf.selected = [] }
+    }
+
+    @ViewBuilder private var footer: some View {
+        HStack(spacing: 10) {
+            if shelf.selected.isEmpty {
+                // Unpins everything; the files themselves stay where they are.
+                link("clear all", help: "Unpin everything (files stay where they are)", action: shelf.clear)
+            } else {
+                Text("\(shelf.selected.count) selected · drag one to bring them all")
+                    .foregroundStyle(.white.opacity(0.45))
+                link("unpin", help: "Unpin the selected files (they stay where they are)", action: shelf.unpinSelected)
+                link("deselect", help: "Clear the selection") { shelf.selected = [] }
+            }
+        }
+        .font(Storybook.font(11).italic())
+    }
+
+    private func link(_ title: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .foregroundStyle(Ink.lilac.opacity(0.7))
+            .help(help)
     }
 }
 
-/// One pinned file: drag it anywhere; hover for an × to unpin.
+/// The pinned files in a row. Dragging a box across empty space selects what it touches.
+struct ShelfRow: View {
+    @ObservedObject var shelf: ShelfModel
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(shelf.items, id: \.self) { url in
+                        ShelfItemView(url: url, image: shelf.thumbnails[url], shelf: shelf)
+                            .background(GeometryReader { g in
+                                Color.clear.preference(key: ItemFrames.self, value: [url: g.frame(in: .named("shelfRow"))])
+                            })
+                    }
+                }
+                .padding(.vertical, 4)
+                .padding(.horizontal, 4)
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .leading)
+                .background(
+                    Color.white.opacity(0.001)
+                        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("shelfRow"))
+                            .onChanged { drag in
+                                shelf.box = CGRect(x: min(drag.startLocation.x, drag.location.x),
+                                                  y: min(drag.startLocation.y, drag.location.y),
+                                                  width: abs(drag.location.x - drag.startLocation.x),
+                                                  height: abs(drag.location.y - drag.startLocation.y))
+                                shelf.selected = ShelfSelection.inBox(from: drag.startLocation, to: drag.location, frames: shelf.itemFrames)
+                            }
+                            .onEnded { _ in shelf.box = nil })
+                        .onTapGesture { shelf.selected = [] }
+                )
+                .overlay(alignment: .topLeading) {
+                    if let rect = shelf.box {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(Ink.lilac.opacity(0.12))
+                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(Ink.lilac.opacity(0.6), lineWidth: 1))
+                            .frame(width: rect.width, height: rect.height)
+                            .offset(x: rect.minX, y: rect.minY)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .coordinateSpace(name: "shelfRow")
+                .onPreferenceChange(ItemFrames.self) { shelf.itemFrames = $0 }
+            }
+        }
+    }
+}
+
+private struct ItemFrames: PreferenceKey {
+    static let defaultValue: [URL: CGRect] = [:]
+    static func reduce(value: inout [URL: CGRect], nextValue: () -> [URL: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// One pinned file: drag it anywhere (with the rest of the selection, if it's selected); hover
+/// for an × to unpin and a circle to select it. ⌘-click also selects.
 struct ShelfItemView: View {
     let url: URL
     let image: NSImage?
@@ -274,7 +359,28 @@ struct ShelfItemView: View {
         }
         .padding(5)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(Color.white.opacity(shelf.hovered == url ? 0.1 : 0.04)))
+            .fill(isSelected ? Ink.lilac.opacity(0.22) : Color.white.opacity(shelf.hovered == url ? 0.1 : 0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(Ink.lilac.opacity(isSelected ? 0.7 : 0), lineWidth: 1.2))
+        .overlay {
+            FileDragSource(urls: { shelf.dragged(from: url) }, thumbnails: shelf.thumbnails) { modifiers in
+                if modifiers.contains(.command) || !shelf.selected.isEmpty { shelf.toggle(url) }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if isSelected || shelf.hovered == url {
+                Button { shelf.toggle(url) } label: {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 13))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(isSelected ? Ink.line : Ink.paleBlue, Ink.paleBlue)
+                        .background(Circle().fill(Color.black.opacity(0.35)))
+                }
+                .buttonStyle(.plain)
+                .offset(x: -4, y: -4)
+                .help(isSelected ? "Deselect" : "Select, to drag several files at once")
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if shelf.hovered == url {
                 Button { shelf.remove(url) } label: {
@@ -291,7 +397,71 @@ struct ShelfItemView: View {
         .onHover { inside in
             if inside { shelf.hovered = url } else if shelf.hovered == url { shelf.hovered = nil }
         }
-        .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
         .help(url.path)
+    }
+
+    private var isSelected: Bool { shelf.selected.contains(url) }
+}
+
+/// AppKit drag source over a shelf item, because a SwiftUI drag can only carry one file.
+/// A plain click is passed back (with its modifier keys) for selecting.
+struct FileDragSource: NSViewRepresentable {
+    let urls: () -> [URL]
+    let thumbnails: [URL: NSImage]
+    let onClick: (NSEvent.ModifierFlags) -> Void
+
+    func makeNSView(context: Context) -> DragSourceView { DragSourceView() }
+
+    func updateNSView(_ view: DragSourceView, context: Context) {
+        view.urls = urls
+        view.thumbnails = thumbnails
+        view.onClick = onClick
+    }
+}
+
+final class DragSourceView: NSView, NSDraggingSource {
+    var urls: () -> [URL] = { [] }
+    var thumbnails: [URL: NSImage] = [:]
+    var onClick: (NSEvent.ModifierFlags) -> Void = { _ in }
+    private var downEvent: NSEvent?
+    private var dragging = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        downEvent = event
+        dragging = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let down = downEvent, !dragging else { return }
+        let a = down.locationInWindow, b = event.locationInWindow
+        guard hypot(b.x - a.x, b.y - a.y) > 3 else { return }
+        dragging = true
+        let files = urls()
+        let size = NSSize(width: 48, height: 48)
+        let start = convert(down.locationInWindow, from: nil)
+        let items = files.enumerated().map { i, url in
+            let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+            let image = thumbnails[url] ?? NSWorkspace.shared.icon(forFile: url.path)
+            // A small fanned stack under the pointer.
+            let origin = NSPoint(x: start.x - size.width / 2 + Double(min(i, 4)) * 5,
+                                 y: start.y - size.height / 2 - Double(min(i, 4)) * 5)
+            item.setDraggingFrame(NSRect(origin: origin, size: size), contents: image)
+            return item
+        }
+        guard !items.isEmpty else { return }
+        let session = beginDraggingSession(with: items, event: down, source: self)
+        session.draggingFormation = .pile
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if !dragging, downEvent != nil { onClick(event.modifierFlags) }
+        downEvent = nil
+        dragging = false
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy, .generic] : []
     }
 }
