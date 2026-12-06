@@ -50,6 +50,7 @@ struct NotchView: View {
                             VideoSpeedPill(speed: videoSpeed)
                             BatteryBadges(airPods: airPods, battery: battery, hidden: videoSpeed.note != nil || videoSpeed.hovering)
                         } else if drawer.tab != .timer {
+                            if drawer.tab == .lyrics { SongLabel(player: player) }
                             TimerBadge(timer: timer)
                         }
                     }
@@ -95,7 +96,7 @@ struct NotchView: View {
     @ViewBuilder private var content: some View {
         switch drawer.tab {
         case .music: NowPlayingCard(player: player, pet: pet, airPods: airPods)
-        case .lyrics: LyricsCard(player: player, lyrics: lyrics)
+        case .lyrics: LyricsCard(player: player, lyrics: lyrics, pet: pet)
         case .timer: TimerCard(timer: timer)
         case .clips: ClipboardCard(history: clipboard)
         case .shelf: ShelfCard(shelf: shelf, drawer: drawer)
@@ -261,7 +262,7 @@ struct ProgressRow: View {
                         let level = pet.waveLevel(playing: snapshot.state == .playing, now: context.date)
                         let t = context.date.timeIntervalSinceReferenceDate
                         Canvas { ctx, size in
-                            ctx.stroke(wave(playhead: playhead, mid: size.height / 2, level: level, t: t), with: .color(tint),
+                            ctx.stroke(Self.wave(playhead: playhead, mid: size.height / 2, level: level, t: t), with: .color(tint),
                                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                         }
                         .frame(height: 12)
@@ -282,7 +283,7 @@ struct ProgressRow: View {
     private static let petBox = CGSize(width: 48, height: 52)
 
     /// The played line: one gentle sine wave, slowly drifting.
-    private func wave(playhead: Double, mid: Double, level: Double, t: Double) -> Path {
+    static func wave(playhead: Double, mid: Double, level: Double, t: Double) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: 0, y: mid))
         for x in stride(from: 0.0, through: playhead, by: 2) {

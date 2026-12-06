@@ -27,7 +27,11 @@ noise cancellation.
 
 the lyrics tab shows the words of the current spotify song in time with the music. the lyrics scroll
 upward as the song moves on, with the line being sung held in the centre with a soft glow and the
-surrounding lines smaller, in italics and fading towards the edges. songs without synced lyrics show their plain lyrics instead. lyrics come from
+surrounding lines smaller, in italics and fading towards the edges. a soft haze of the album's
+colour sits behind the current line, and the song's cover, title and artist sit in the top corner.
+along the bottom runs a faint copy of the waving progress bar, with the blue creature sitting at its
+start, swaying to the music and letting a small note float up each time a new line begins. songs
+without synced lyrics show their plain lyrics instead. lyrics come from
 [lrclib](https://lrclib.net), a free and open lyrics database; only the song's title, artist, album
 and length are sent, and only while the tab is open.
 

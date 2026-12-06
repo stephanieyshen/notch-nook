@@ -84,6 +84,7 @@ final class LyricsModel: ObservableObject {
 struct LyricsCard: View {
     @ObservedObject var player: SpotifyPlayer
     @ObservedObject var lyrics: LyricsModel
+    let pet: Pet
 
     var body: some View {
         Group {
@@ -110,7 +111,30 @@ struct LyricsCard: View {
             }
         }
         .padding(.horizontal, 10)
+        .padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { glow }
+        .overlay(alignment: .bottom) {
+            if let snap = player.snapshot, snap.track != nil {
+                LyricsFooter(player: player, pet: pet, snapshot: snap, lines: syncedLines)
+            }
+        }
+    }
+
+    private var syncedLines: [LyricLine] {
+        if case .synced(let lines) = lyrics.state { return lines }
+        return []
+    }
+
+    /// A soft haze of the album's colour behind the line being sung.
+    private var glow: some View {
+        let tint = player.accent.map { Color(nsColor: $0) } ?? Ink.lilac
+        return EllipticalGradient(colors: [tint.opacity(0.3), tint.opacity(0.1), .clear], center: .center,
+                                  startRadiusFraction: 0, endRadiusFraction: 0.5)
+            .frame(width: 360, height: 90)
+            .opacity(syncedLines.isEmpty ? 0 : 1)
+            .animation(.easeInOut(duration: 0.8), value: player.accent)
+            .allowsHitTesting(false)
     }
 
     private static let row = 24.0
@@ -151,5 +175,87 @@ struct LyricsCard: View {
         Text(text)
             .font(Storybook.font(13).italic())
             .foregroundStyle(.white.opacity(0.5))
+    }
+}
+
+/// Along the bottom of the lyrics: a faint copy of the waving progress bar, with the creature
+/// sitting small at its start, swaying, and letting a little ♪ float up whenever a new line begins.
+struct LyricsFooter: View {
+    let player: SpotifyPlayer
+    let pet: Pet
+    let snapshot: PlaybackSnapshot
+    let lines: [LyricLine]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+            let now = ctx.date
+            let t = now.timeIntervalSinceReferenceDate
+            let position = snapshot.position(at: now) + 0.25
+            let progress = snapshot.progress(at: now)
+            let level = pet.waveLevel(playing: snapshot.state == .playing, now: now)
+            let mood = pet.mood(player: player, now: now)
+            // Seconds since the current line began, for the floating note.
+            let since = Lyrics.index(at: position, in: lines).map { position - lines[$0].time }
+            let tint = player.accent.map { Color(nsColor: $0) } ?? Ink.lilac
+            ZStack(alignment: .bottomLeading) {
+                Canvas { g, size in
+                    let mid = size.height / 2
+                    let playhead = size.width * progress
+                    var rest = Path()
+                    rest.move(to: CGPoint(x: playhead, y: mid))
+                    rest.addLine(to: CGPoint(x: size.width, y: mid))
+                    g.stroke(rest, with: .color(.white.opacity(0.08)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    g.stroke(ProgressRow.wave(playhead: playhead, mid: mid, level: level, t: t),
+                             with: .color(tint.opacity(0.45)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                }
+                .frame(height: 10)
+                .offset(y: 3)
+
+                Canvas { g, size in
+                    // A gentle side-to-side sway while the music plays.
+                    let sway = sin(t * 1.8) * 1.6 * level
+                    g.translateBy(x: size.width / 2 + sway, y: size.height - 2)
+                    g.scaleBy(x: 0.8, y: 0.8)
+                    g.rotate(by: .degrees(sway * 2))
+                    PetPainter(mood: mood, lift: 0, t: t).paint(&g, center: .zero)
+                }
+                .frame(width: 44, height: 44)
+                .offset(x: -6, y: 2)
+
+                if let since, since >= 0, since < 1.8, snapshot.state == .playing {
+                    let k = since / 1.8
+                    Text("♪")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Ink.paleBlue.opacity(0.9 * (1 - k)))
+                        .offset(x: 26 + sin(k * 5) * 3, y: -36 - k * 16)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The song in the corner of the lyrics tab: tiny cover, then title and artist in faded type.
+struct SongLabel: View {
+    @ObservedObject var player: SpotifyPlayer
+
+    var body: some View {
+        if let track = player.snapshot?.track {
+            HStack(spacing: 6) {
+                if let art = player.artwork {
+                    Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
+                        .frame(width: 16, height: 16)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+                Text("\(track.title) · \(track.artist)")
+                    .font(Storybook.font(11).italic())
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: 170, alignment: .trailing)
+            .opacity(0.9)
+        }
     }
 }
