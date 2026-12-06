@@ -89,6 +89,13 @@ typing filters the windows and tabs as each letter is entered; the arrow keys mo
 return jumps to it and escape clears the search. when a coding agent is waiting for a reply, the
 window for its project is marked with a small sparkle.
 
+desktops can be renamed by hovering over a desktop's name and clicking the pencil, or by
+right-clicking its card; return keeps the new name, escape keeps the old one, and an empty name
+returns to the usual "Desktop 2". cards can also be dragged into a different order. both the names
+and the order belong to the overview and are remembered between launches; macOS does not let other
+apps rearrange its own desktops, so mission control and ⌃← / ⌃→ keep their original order, and
+jumping to a desktop from the overview still lands on the right one.
+
 the overview uses a downward swipe because the upward three-finger swipe belongs to mission
 control. it can also be opened from the ♪ menu-bar icon, and it closes on another swipe down,
 escape or a click on the background.

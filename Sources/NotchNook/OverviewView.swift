@@ -44,6 +44,8 @@ struct OverviewView: View {
             backdrop
                 .contentShape(Rectangle())
                 .onTapGesture { overview.hide() }
+                // A card dropped between the others just stays where it was last moved to.
+                .onDrop(of: [.plainText], isTargeted: nil) { _ in overview.dragging = nil; return true }
             VStack(alignment: .leading, spacing: 26) {
                 header
                 if overview.spaces.isEmpty {
@@ -168,6 +170,7 @@ struct OverviewView: View {
                             .frame(width: width)
                     }
                 }
+                .onDrop(of: [.plainText], isTargeted: nil) { _ in overview.dragging = nil; return true }
                 .padding(.top, 34)   // room for the pets sitting on the current card
                 .padding(.bottom, 20)
                 .frame(minWidth: geo.size.width, alignment: .center)
@@ -177,7 +180,7 @@ struct OverviewView: View {
 
     private var footer: some View {
         HStack(spacing: 14) {
-            Text("type to search · swipe down again, press esc or click anywhere to tuck it away")
+            Text("type to search · drag desktops to reorder, right-click or hover the name to rename · esc or click anywhere to tuck it away")
                 .font(Storybook.font(12).italic())
                 .foregroundStyle(.white.opacity(0.4))
             if !overview.canReadTitles {
@@ -203,16 +206,27 @@ struct SpaceCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if overview.renaming == space.key {
+                RenameField(text: space.name, placeholder: space.usualName) { overview.rename(space.key, to: $0) }
+                    .frame(height: 24)
+            } else {
             Button { overview.go(to: space) } label: {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .center) {
                     Text(space.name)
                         .font(Storybook.font(17))
                         .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
-                    if space.isCurrent {
-                        Text("you are here")
-                            .font(Storybook.font(11).italic())
-                            .foregroundStyle(Ink.lilac)
+                    if overview.hoveredCard == space.key {
+                        Button { overview.renaming = space.key } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Ink.paleBlue.opacity(0.85))
+                                .frame(width: 26, height: 24)
+                                .background(Circle().fill(Color.white.opacity(0.08)))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Rename this desktop")
                     }
                     if space.windows.contains(where: { WaitingMarkers.isWaiting(windowTitle: $0.title, folders: waiting.folders) }) {
                         Image(systemName: "sparkle")
@@ -222,10 +236,12 @@ struct SpaceCard: View {
                     }
                     Spacer()
                 }
+                .frame(height: 24)   // the same with or without the pencil, so nothing jumps
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(space.isCurrent ? "" : "Go to \(space.name)")
+            }
 
             if space.windows.isEmpty {
                 Text("nothing here yet")
@@ -256,6 +272,86 @@ struct SpaceCard: View {
             if space.isCurrent {
                 SittingPets(overview: overview).offset(x: -18, y: -33)
             }
+        }
+        .opacity(overview.dragging == space.key ? 0.55 : 1)
+        .onHover { inside in
+            if inside { overview.hoveredCard = space.key } else if overview.hoveredCard == space.key { overview.hoveredCard = nil }
+        }
+        .contextMenu {
+            Button("Rename…") { overview.renaming = space.key }
+        }
+        // Drag a card onto another to take its place (only the overview's order changes).
+        .onDrag {
+            overview.dragging = space.key
+            return NSItemProvider(object: space.key as NSString)
+        }
+        .onDrop(of: [.plainText], delegate: CardDrop(target: space.key, overview: overview))
+    }
+}
+
+/// Moves the dragged card into place as it passes over the others.
+struct CardDrop: DropDelegate {
+    let target: String
+    let overview: Overview
+
+    func dropEntered(info: DropInfo) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { overview.moveDragged(onto: target) }
+    }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func validateDrop(info: DropInfo) -> Bool { overview.dragging != nil }
+    func performDrop(info: DropInfo) -> Bool {
+        overview.dragging = nil
+        return true
+    }
+}
+
+/// The name being typed for a desktop. Return or clicking away keeps it; esc keeps the old one;
+/// a blank name goes back to the usual one.
+struct RenameField: NSViewRepresentable {
+    let text: String
+    let placeholder: String
+    let onDone: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(original: text, onDone: onDone) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(string: text)
+        field.placeholderString = placeholder
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.textColor = .white
+        field.font = NSFont(descriptor: NSFont.systemFont(ofSize: 17).fontDescriptor.withDesign(.serif) ?? NSFont.systemFont(ofSize: 17).fontDescriptor, size: 17)
+        field.delegate = context.coordinator
+        DispatchQueue.main.async {
+            field.window?.makeFirstResponder(field)
+            field.currentEditor()?.selectAll(nil)
+        }
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {}
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        let original: String
+        let onDone: (String) -> Void
+        private var finished = false
+        init(original: String, onDone: @escaping (String) -> Void) { self.original = original; self.onDone = onDone }
+
+        private func finish(_ value: String) {
+            guard !finished else { return }
+            finished = true
+            onDone(value)
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            if selector == #selector(NSResponder.cancelOperation(_:)) { finish(original); return true }
+            if selector == #selector(NSResponder.insertNewline(_:)) { finish(control.stringValue); return true }
+            return false
+        }
+
+        func controlTextDidEndEditing(_ note: Notification) {
+            finish((note.object as? NSTextField)?.stringValue ?? original)
         }
     }
 }

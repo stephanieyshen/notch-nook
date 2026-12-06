@@ -447,3 +447,26 @@ import Testing
         #expect(ShelfSelection.dragged("b", selection: ["d", "a"], order: order) == ["b"])
     }
 }
+
+@Suite struct DesktopArrangementTests {
+    @Test func savedOrderWinsAndNewOnesKeepTheirPlace() {
+        #expect(DesktopArrangement.arrange(["a", "b", "c"], saved: ["c", "a", "b"]) == ["c", "a", "b"])
+        // "n" is new, between a and b in Mission Control: it lands right after a.
+        #expect(DesktopArrangement.arrange(["a", "n", "b", "c"], saved: ["c", "a", "b"]) == ["c", "a", "n", "b"])
+        // A new first desktop goes first; a closed one just drops out.
+        #expect(DesktopArrangement.arrange(["n", "b"], saved: ["b", "gone"]) == ["n", "b"])
+        #expect(DesktopArrangement.arrange(["a", "b"], saved: []) == ["a", "b"])
+    }
+
+    @Test func movingTakesTheTargetsPlace() {
+        #expect(DesktopArrangement.move("a", onto: "c", in: ["a", "b", "c"]) == ["b", "c", "a"])
+        #expect(DesktopArrangement.move("c", onto: "a", in: ["a", "b", "c"]) == ["c", "a", "b"])
+        #expect(DesktopArrangement.move("b", onto: "b", in: ["a", "b", "c"]) == ["a", "b", "c"])
+    }
+
+    @Test func names() {
+        #expect(DesktopArrangement.customName("  work  ", usual: "Desktop 1") == "work")
+        #expect(DesktopArrangement.customName("   ", usual: "Desktop 1") == nil)
+        #expect(DesktopArrangement.customName("Desktop 1", usual: "Desktop 1") == nil)
+    }
+}

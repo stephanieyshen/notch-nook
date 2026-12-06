@@ -15,7 +15,11 @@ struct OverviewWindow: Identifiable, Equatable {
 /// One desktop (or full-screen app) and its windows, front to back.
 struct OverviewSpace: Identifiable, Equatable {
     let id: Int
-    let name: String
+    /// Stable across restarts (the space's uuid), for its name and place in the overview.
+    let key: String
+    /// "Desktop 2", or the full-screen app's name.
+    let usualName: String
+    var name: String
     let isCurrent: Bool
     let windows: [OverviewWindow]
 }
@@ -47,6 +51,51 @@ final class Overview: ObservableObject {
     /// Spaces in Mission Control order on the current display, for stepping with ⌃← / ⌃→.
     private var order: [Int] = []
     private var currentSpace = 0
+
+    // MARK: Your names and order for desktops (the overview's own; macOS's order stays as it is).
+    /// The desktop whose name is being edited.
+    @Published var renaming: String?
+    /// The card being dragged to a new place.
+    var dragging: String?
+    /// The card under the pointer (shows its rename pencil).
+    @Published var hoveredCard: String?
+    private let defaults = UserDefaults.standard
+    private var customNames: [String: String] {
+        get { defaults.dictionary(forKey: "overview.names") as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: "overview.names") }
+    }
+    private var savedOrder: [String] {
+        get { defaults.stringArray(forKey: "overview.order") ?? [] }
+        set { defaults.set(newValue, forKey: "overview.order") }
+    }
+
+    func rename(_ key: String, to typed: String) {
+        renaming = nil
+        guard let i = spaces.firstIndex(where: { $0.key == key }) else { return }
+        let custom = DesktopArrangement.customName(typed, usual: spaces[i].usualName)
+        customNames[key] = custom
+        spaces[i].name = custom ?? spaces[i].usualName
+    }
+
+    /// While a card is dragged over another, it takes that one's place.
+    func moveDragged(onto target: String) {
+        guard let dragging else { return }
+        let order = DesktopArrangement.move(dragging, onto: target, in: spaces.map(\.key))
+        guard order != spaces.map(\.key) else { return }
+        spaces.sort { (order.firstIndex(of: $0.key) ?? 0) < (order.firstIndex(of: $1.key) ?? 0) }
+        savedOrder = order
+    }
+
+    /// Your names and order on top of what macOS reports.
+    private func arranged(_ read: [OverviewSpace]) -> [OverviewSpace] {
+        let order = DesktopArrangement.arrange(read.map(\.key), saved: savedOrder)
+        let names = customNames
+        return order.compactMap { key in
+            guard var space = read.first(where: { $0.key == key }) else { return nil }
+            space.name = names[key] ?? space.usualName
+            return space
+        }
+    }
 
     var onShowChange: ((Bool) -> Void)?
 
@@ -85,7 +134,9 @@ final class Overview: ObservableObject {
         guard !query.isEmpty else { return spaces }
         return spaces.compactMap { space in
             let windows = space.windows.filter { windowMatches($0) || !visibleTabs(for: $0).isEmpty }
-            return windows.isEmpty ? nil : OverviewSpace(id: space.id, name: space.name, isCurrent: space.isCurrent, windows: windows)
+            guard !windows.isEmpty else { return nil }
+            return OverviewSpace(id: space.id, key: space.key, usualName: space.usualName, name: space.name,
+                                 isCurrent: space.isCurrent, windows: windows)
         }
     }
 
@@ -105,6 +156,7 @@ final class Overview: ObservableObject {
 
     /// Keys typed while the overview is up. Returns false for keys it leaves alone.
     func handleKey(_ event: NSEvent) -> Bool {
+        if renaming != nil { return false }   // the name field takes the typing
         if !event.modifierFlags.intersection([.command, .control]).isEmpty { return false }
         switch event.keyCode {
         case 53:   // esc: clear the search first, then tuck away
@@ -135,6 +187,8 @@ final class Overview: ObservableObject {
     func hide() {
         guard isShown else { return }
         isShown = false
+        renaming = nil
+        dragging = nil
         hovered = nil
         query = ""
         onShowChange?(false)
@@ -150,7 +204,7 @@ final class Overview: ObservableObject {
     func refresh() {
         canReadTitles = CGPreflightScreenCaptureAccess()
         let read = SpaceReader.read()
-        spaces = read.spaces
+        spaces = arranged(read.spaces)
         order = read.order
         currentSpace = read.current
         fetchTabs()
@@ -186,7 +240,7 @@ final class Overview: ObservableObject {
         // Chrome's other on-screen windows (popups, bubbles) aren't windows you'd go back to.
         let keep = Set(ids.keys)
         spaces = spaces.map { s in
-            OverviewSpace(id: s.id, name: s.name, isCurrent: s.isCurrent,
+            OverviewSpace(id: s.id, key: s.key, usualName: s.usualName, name: s.name, isCurrent: s.isCurrent,
                           windows: s.windows.filter { $0.app != "Google Chrome" || keep.contains($0.id) })
         }
         self.tabs = tabs
@@ -265,9 +319,14 @@ enum SpaceReader {
         let display = displays.first { ($0["Display Identifier"] as? String) == uuid } ?? displays.first ?? [:]
 
         let current = ((display["Current Space"] as? [String: Any])?["ManagedSpaceID"] as? Int) ?? 0
-        let spaces: [Desktops.Space] = ((display["Spaces"] as? [[String: Any]]) ?? []).compactMap { s in
+        let raw = (display["Spaces"] as? [[String: Any]]) ?? []
+        let spaces: [Desktops.Space] = raw.compactMap { s in
             guard let id = s["ManagedSpaceID"] as? Int else { return nil }
             return Desktops.Space(id: id, isFullScreen: (s["type"] as? Int) == 4)
+        }
+        var keys: [Int: String] = [:]
+        for s in raw {
+            if let id = s["ManagedSpaceID"] as? Int { keys[id] = (s["uuid"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "id\(id)" }
         }
 
         let mine = ProcessInfo.processInfo.processIdentifier
@@ -295,7 +354,8 @@ enum SpaceReader {
             return apps.isEmpty ? nil : apps.joined(separator: " & ")
         }
         let result = zip(spaces, names).map { s, name in
-            OverviewSpace(id: s.id, name: name, isCurrent: s.id == current, windows: bySpace[s.id] ?? [])
+            OverviewSpace(id: s.id, key: keys[s.id] ?? "id\(s.id)", usualName: name, name: name,
+                          isCurrent: s.id == current, windows: bySpace[s.id] ?? [])
         }
         return (result, spaces.map(\.id), current)
     }
