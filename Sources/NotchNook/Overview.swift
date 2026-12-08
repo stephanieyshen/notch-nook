@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import ApplicationServices
 import NotchNookCore
 
@@ -43,7 +44,6 @@ final class Overview: ObservableObject {
     @Published private(set) var tabs: [CGWindowID: [BrowserTab]] = [:]
     @Published var expanded: Set<CGWindowID> = []
     @Published var hovered: String?
-    @Published private(set) var canReadTitles = CGPreflightScreenCaptureAccess()
     private(set) var pokedAt: Date?
 
     /// Chrome's own window ids (for AppleScript), by on-screen window.
@@ -52,11 +52,18 @@ final class Overview: ObservableObject {
     private var order: [Int] = []
     private var currentSpace = 0
 
-    // MARK: Your names and order for desktops (the overview's own; macOS's order stays as it is).
+    // MARK: Your names and order for desktops (the overview's own; macOS's order stays as it is), and moving windows.
     /// The desktop whose name is being edited.
     @Published var renaming: String?
     /// The card being dragged to a new place.
-    var dragging: String?
+    @Published var dragging: String?
+    /// The window row being dragged (onto another window to restack, onto a desktop to move it there).
+    @Published var draggingWindow: OverviewWindow?
+    /// The desktop a dragged window would land on, to light it up.
+    @Published var windowDropSpace: Int?
+    /// Restacking windows activates their apps (and may visit their desktop); the overview
+    /// stays up through that instead of tucking away as it normally would.
+    private(set) var rearranging = false
     /// The card under the pointer (shows its rename pencil).
     @Published var hoveredCard: String?
     private let defaults = UserDefaults.standard
@@ -68,6 +75,15 @@ final class Overview: ObservableObject {
         get { defaults.stringArray(forKey: "overview.order") ?? [] }
         set { defaults.set(newValue, forKey: "overview.order") }
     }
+    /// Accessibility, needed to move windows for real.
+    @Published private(set) var canControl = AXIsProcessTrusted()
+    /// A short note when moving something didn't work.
+    @Published var note: String?
+
+    func askForControl() {
+        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        canControl = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+    }
 
     func rename(_ key: String, to typed: String) {
         renaming = nil
@@ -77,7 +93,7 @@ final class Overview: ObservableObject {
         spaces[i].name = custom ?? spaces[i].usualName
     }
 
-    /// While a card is dragged over another, it takes that one's place.
+    /// While a card is dragged over another, it takes that one's place (in the overview only).
     func moveDragged(onto target: String) {
         guard let dragging else { return }
         let order = DesktopArrangement.move(dragging, onto: target, in: spaces.map(\.key))
@@ -86,8 +102,15 @@ final class Overview: ObservableObject {
         savedOrder = order
     }
 
-    /// Your names and order on top of what macOS reports.
-    private func arranged(_ read: [OverviewSpace]) -> [OverviewSpace] {
+    /// A drag ended (dropped, or let go somewhere else).
+    func finishDrags() {
+        dragging = nil
+        draggingWindow = nil
+        windowDropSpace = nil
+    }
+
+    /// macOS's spaces with your names and order on them.
+    private func named(_ read: [OverviewSpace]) -> [OverviewSpace] {
         let order = DesktopArrangement.arrange(read.map(\.key), saved: savedOrder)
         let names = customNames
         return order.compactMap { key in
@@ -180,6 +203,8 @@ final class Overview: ObservableObject {
 
     func show() {
         refresh()
+        UserDefaults.standard.removeObject(forKey: "overview.order")   // the old overview-only order
+        trace("overview: accessibility %@", canControl ? "on" : "off")
         isShown = true
         onShowChange?(true)
     }
@@ -188,23 +213,21 @@ final class Overview: ObservableObject {
         guard isShown else { return }
         isShown = false
         renaming = nil
+        note = nil
         dragging = nil
+        draggingWindow = nil
+        windowDropSpace = nil
         hovered = nil
         query = ""
         onShowChange?(false)
     }
 
-    func askForTitles() {
-        CGRequestScreenCaptureAccess()
-        canReadTitles = CGPreflightScreenCaptureAccess()
-    }
-
     // MARK: Reading
 
     func refresh() {
-        canReadTitles = CGPreflightScreenCaptureAccess()
         let read = SpaceReader.read()
-        spaces = arranged(read.spaces)
+        spaces = named(read.spaces)
+        canControl = AXIsProcessTrusted()
         order = read.order
         currentSpace = read.current
         fetchTabs()
@@ -273,6 +296,57 @@ final class Overview: ObservableObject {
         }
     }
 
+    /// Dropped onto another window on the same desktop: it takes that window's place in the
+    /// stack. The windows are raised one by one (visiting that desktop if it isn't this one).
+    func restack(_ moved: OverviewWindow, onto target: OverviewWindow) {
+        guard canControl else { note = "allow accessibility to move windows"; return }
+        guard moved.spaceID == target.spaceID, let s = spaces.firstIndex(where: { $0.id == moved.spaceID }),
+              let plan = WindowLayering.plan(moving: moved.id, onto: target.id, in: spaces[s].windows.map(\.id))
+        else { return }
+        let byID = Dictionary(uniqueKeysWithValues: spaces[s].windows.map { ($0.id, $0) })
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            spaces[s] = OverviewSpace(id: spaces[s].id, key: spaces[s].key, usualName: spaces[s].usualName, name: spaces[s].name,
+                                      isCurrent: spaces[s].isCurrent, windows: plan.order.compactMap { byID[$0] })
+        }
+        let raises = plan.raises.compactMap { byID[$0] }.map { ($0.id, $0.pid) }
+        let away = Desktops.steps(from: currentSpace, to: moved.spaceID, in: order) ?? 0
+        rearranging = true
+        WindowFocus.queue.async {
+            WindowFocus.switchSpace(steps: away)
+            if away != 0 { usleep(UInt32(300_000 + abs(away) * 150_000)) }
+            for (id, pid) in raises { WindowFocus.bringForward(window: id, pid: pid) }
+            WindowFocus.switchSpace(steps: -away)
+            if away != 0 { usleep(UInt32(300_000 + abs(away) * 150_000)) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    trace("overview: restacked %d window(s)", raises.count)
+                    self.rearranging = false
+                    // Raising activated other apps; take the keyboard back for search and esc.
+                    if self.isShown { self.refresh(); self.onShowChange?(true) }
+                }
+            }
+        }
+    }
+
+    /// Dropped onto another desktop: carries the window there. macOS won't let apps move other
+    /// apps' windows directly any more, so this holds the window by its title bar and presses
+    /// ⌃← / ⌃→, the way you'd drag it across by hand. The overview tucks away meanwhile.
+    func carry(_ window: OverviewWindow, to space: OverviewSpace) {
+        guard canControl else { note = "allow accessibility to move windows"; return }
+        guard window.spaceID != space.id,
+              let toWindow = Desktops.steps(from: currentSpace, to: window.spaceID, in: order),
+              let across = Desktops.steps(from: window.spaceID, to: space.id, in: order) else { return }
+        hide()
+        WindowFocus.queue.async {
+            defer { DispatchQueue.main.async { MainActor.assumeIsolated { self.show() } } }
+            WindowFocus.switchSpace(steps: toWindow)
+            if toWindow != 0 { usleep(UInt32(400_000 + abs(toWindow) * 200_000)) }
+            let carried = WindowFocus.carry(window: window.id, pid: window.pid, steps: across)
+            trace("overview: carried %@ %d desktop(s) over: %@", window.app, across, carried ? "yes" : "no grip")
+            if !carried { DispatchQueue.main.async { MainActor.assumeIsolated { self.note = "couldn't get hold of that window" } } }
+        }
+    }
+
     func close(_ tab: BrowserTab, in window: OverviewWindow) {
         guard let chromeID = chromeIDs[window.id] else { return }
         // Drop it right away; Chrome's numbering shifts, so re-read afterwards.
@@ -286,7 +360,7 @@ final class Overview: ObservableObject {
 }
 
 /// Spaces and windows from the window server (private CGS calls, the ones Mission Control's
-/// helpers use). Window titles need Screen Recording permission; without it, apps show by name.
+/// helpers use). No window titles, so no Screen Recording permission is needed.
 enum SpaceReader {
     private typealias MainConnection = @convention(c) () -> Int32
     private typealias CopyDisplaySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
@@ -344,9 +418,9 @@ enum SpaceReader {
             // Windows on exactly one space; minimised and all-desktops windows are left out.
             let on = spacesFor(connection, 7, [id] as CFArray)?.takeRetainedValue() as? [Int] ?? []
             guard on.count == 1, let space = on.first else { continue }
-            let title = (w[kCGWindowName as String] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            // Titles aren't read: that would need Screen Recording. Windows show by app (Chrome by its tabs).
             bySpace[space, default: []].append(
-                OverviewWindow(id: CGWindowID(id), pid: pid, app: app, title: title, frame: frame, spaceID: space))
+                OverviewWindow(id: CGWindowID(id), pid: pid, app: app, title: nil, frame: frame, spaceID: space))
         }
 
         let names = Desktops.names(for: spaces) { id in
@@ -385,18 +459,83 @@ enum WindowFocus {
 
     /// Brings one window to the front of its app. False if it couldn't be found.
     static func raise(window id: CGWindowID, pid: pid_t) -> Bool {
+        guard let w = element(window: id, pid: pid) else { return false }
+        AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+        return true
+    }
+
+    private static func element(window id: CGWindowID, pid: pid_t) -> AXUIElement? {
         let app = AXUIElementCreateApplication(pid)
         var value: CFTypeRef?
         guard let getWindow, AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return false }
-        for w in windows {
+              let windows = value as? [AXUIElement] else { return nil }
+        return windows.first { w in
             var wid: CGWindowID = 0
-            guard getWindow(w, &wid) == .success, wid == id else { continue }
-            AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
-            AXUIElementPerformAction(w, kAXRaiseAction as CFString)
-            return true
+            return getWindow(w, &wid) == .success && wid == id
         }
-        return false
+    }
+
+    /// Raises a window above everything else on its desktop: its own app's windows (AX), then
+    /// other apps' (activating the app brings just its main window forward).
+    static func bringForward(window id: CGWindowID, pid: pid_t) {
+        guard raise(window: id, pid: pid) else { return }
+        DispatchQueue.main.sync { _ = NSRunningApplication(processIdentifier: pid)?.activate() }
+        usleep(150_000)
+    }
+
+    /// Holds the window by its title bar (just right of the green button, which is empty bar in
+    /// nearly every app), presses ⌃←/⌃→ `steps` times so it travels along, then lets go and puts
+    /// the pointer back.
+    static func carry(window id: CGWindowID, pid: pid_t, steps: Int) -> Bool {
+        guard steps != 0 else { return false }
+        // Apps only list windows on the desktop that's showing, so wait for the switch to settle.
+        var found: AXUIElement?
+        for _ in 0..<25 {
+            found = element(window: id, pid: pid)
+            if found != nil { break }
+            usleep(100_000)
+        }
+        guard let w = found else { return false }
+        usleep(150_000)
+        bringForward(window: id, pid: pid)
+        guard let grip = grip(of: w) else { return false }
+        let back = CGEvent(source: nil)?.location ?? grip
+        func mouse(_ type: CGEventType, _ at: CGPoint) {
+            CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+        mouse(.mouseMoved, grip)
+        usleep(50_000)
+        mouse(.leftMouseDown, grip)
+        usleep(120_000)
+        mouse(.leftMouseDragged, CGPoint(x: grip.x + 1, y: grip.y))
+        usleep(120_000)
+        switchSpace(steps: steps)
+        usleep(UInt32(450_000 + abs(steps) * 250_000))
+        mouse(.leftMouseUp, CGPoint(x: grip.x + 1, y: grip.y))
+        usleep(50_000)
+        mouse(.mouseMoved, back)
+        return true
+    }
+
+    /// A point on the window's title bar to hold it by (screen coordinates, top-left origin).
+    private static func grip(of w: AXUIElement) -> CGPoint? {
+        func rect(_ element: AXUIElement) -> CGRect? {
+            var p: CFTypeRef?, s: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &p) == .success,
+                  AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &s) == .success else { return nil }
+            var origin = CGPoint.zero, size = CGSize.zero
+            AXValueGetValue(p as! AXValue, .cgPoint, &origin)
+            AXValueGetValue(s as! AXValue, .cgSize, &size)
+            return CGRect(origin: origin, size: size)
+        }
+        var zoom: CFTypeRef?
+        if AXUIElementCopyAttributeValue(w, kAXZoomButtonAttribute as CFString, &zoom) == .success,
+           let button = zoom, CFGetTypeID(button) == AXUIElementGetTypeID(), let z = rect(button as! AXUIElement) {
+            return CGPoint(x: z.maxX + 6, y: z.midY)
+        }
+        guard let frame = rect(w) else { return nil }
+        return CGPoint(x: frame.minX + 80, y: frame.minY + 10)
     }
 }
 
@@ -464,3 +603,4 @@ enum ChromeScript {
         if let error { trace("overview: chrome: %@", (error[NSAppleScript.errorMessage] as? String) ?? "?") }
     }
 }
+

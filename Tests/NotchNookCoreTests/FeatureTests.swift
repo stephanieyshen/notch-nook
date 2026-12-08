@@ -312,6 +312,18 @@ import Testing
         #expect(second == .down)
     }
 
+    /// After sleep the trackpad's clock can start over; swipes must still count.
+    @Test func clockRestartAfterSleep() {
+        var d = ThreeFingerSwipe()
+        _ = d.feed(fingers: 3, x: 0.5, y: 0.6, time: 50_000)
+        let before = d.feed(fingers: 3, x: 0.5, y: 0.45, time: 50_000.1)
+        _ = d.feed(fingers: 0, x: 0, y: 0, time: 3.0)
+        _ = d.feed(fingers: 3, x: 0.5, y: 0.6, time: 3.1)
+        let after = d.feed(fingers: 3, x: 0.5, y: 0.45, time: 3.2)
+        #expect(before == .down)
+        #expect(after == .down)
+    }
+
     /// One swipe reported as two (lift detected mid-gesture) only counts once; a later one counts.
     @Test func doubleReportIgnored() {
         var d = ThreeFingerSwipe()
@@ -468,5 +480,24 @@ import Testing
         #expect(DesktopArrangement.customName("  work  ", usual: "Desktop 1") == "work")
         #expect(DesktopArrangement.customName("   ", usual: "Desktop 1") == nil)
         #expect(DesktopArrangement.customName("Desktop 1", usual: "Desktop 1") == nil)
+    }
+}
+
+@Suite struct WindowLayeringTests {
+    @Test func toTheFrontIsOneRaise() {
+        let plan = WindowLayering.plan(moving: "c", onto: "a", in: ["a", "b", "c"])
+        #expect(plan?.order == ["c", "a", "b"])
+        #expect(plan?.raises == ["c"])
+    }
+
+    @Test func intoTheMiddleRaisesThoseAboveAfterIt() {
+        let plan = WindowLayering.plan(moving: "a", onto: "c", in: ["a", "b", "c", "d"])
+        #expect(plan?.order == ["b", "c", "a", "d"])
+        #expect(plan?.raises == ["a", "c", "b"])   // a, then c over it, then b on top
+    }
+
+    @Test func nothingToDo() {
+        #expect(WindowLayering.plan(moving: "a", onto: "a", in: ["a", "b"]) == nil)
+        #expect(WindowLayering.plan(moving: "x", onto: "a", in: ["a", "b"]) == nil)
     }
 }

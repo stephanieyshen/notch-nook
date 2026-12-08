@@ -35,7 +35,8 @@ public struct ThreeFingerSwipe {
         guard abs(dy) >= distance, abs(dy) > abs(dx) * 1.5 else { return nil }
         done = true
         if let time {
-            if let firedAt, time - firedAt < cooldown { return nil }
+            // The trackpad's clock can restart (after sleep); a time before the last swipe isn't a repeat.
+            if let firedAt, time >= firedAt, time - firedAt < cooldown { return nil }
             firedAt = time
         }
         return dy > 0 ? .up : .down

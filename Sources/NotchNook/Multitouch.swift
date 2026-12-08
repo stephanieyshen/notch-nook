@@ -47,6 +47,7 @@ enum Multitouch {
             trace("multitouch: framework unavailable")
             return
         }
+        lock.lock(); detector = ThreeFingerSwipe(); lastFrameAt = 0; lock.unlock()
         devices = create()?.takeRetainedValue()
         each { device in
             register(device, frameCallback)
@@ -85,7 +86,8 @@ enum Multitouch {
         lock.lock()
         // The framework doesn't always send an empty frame when the fingers lift; a pause in
         // frames means they did, so the next gesture starts fresh.
-        if time - lastFrameAt > 0.15 { _ = detector.feed(fingers: 0, x: 0, y: 0) }
+        // (A clock that went backwards, as after sleep, counts as a pause too.)
+        if time - lastFrameAt > 0.15 || time < lastFrameAt { _ = detector.feed(fingers: 0, x: 0, y: 0) }
         lastFrameAt = time
         if !checkedLayout, count > 1, let touches {
             checkedLayout = true
