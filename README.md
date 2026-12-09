@@ -98,14 +98,13 @@ desktops without taking over the pointer in mission control, so mission control 
 swipes keep their original order, while jumping to a desktop from the overview still lands on the
 right one.
 
-windows can be dragged too. dropping a window onto another window on the same desktop puts it in
+windows can be dragged too: dropping a window onto another window on the same desktop puts it in
 that window's place in the front-to-back order, and notch nook raises the windows one by one to
-match, visiting that desktop briefly if it is not the current one. dropping a window onto another
-desktop's card moves it there: since macOS no longer lets apps move other apps' windows directly,
-the overview tucks away and notch nook holds the window by its title bar while pressing ⌃← or ⌃→,
-just as one would drag it across by hand, then returns the pointer to where it was. both need the
-accessibility permission. windows appear under their app's name, and chrome windows under their
-tabs; window titles are not read, so the overview needs no screen recording permission.
+match, visiting that desktop briefly if it is not the current one. this needs the accessibility
+permission. windows cannot be moved to another desktop from the overview, since macOS no longer
+lets apps move other apps' windows between desktops. windows appear under their app's name, and
+chrome windows under their tabs; window titles are not read, so the overview needs no screen
+recording permission.
 
 the overview uses a downward swipe because the upward three-finger swipe belongs to mission
 control. it can also be opened from the ♪ menu-bar icon, and it closes on another swipe down,
@@ -128,7 +127,7 @@ when only the command line tools are installed.
 on first launch, macOS asks for permission to control spotify, which the now-playing tab depends
 on. a few features ask for further permissions when first used:
 
-- **accessibility**: switching airpods modes, and raising and moving windows from the desktops overview
+- **accessibility**: switching airpods modes, and raising and restacking windows from the desktops overview
 - **camera**: the mirror tab
 
 for the 4× button, chrome needs View > Developer > Allow JavaScript from Apple Events. to reach

@@ -52,15 +52,13 @@ final class Overview: ObservableObject {
     private var order: [Int] = []
     private var currentSpace = 0
 
-    // MARK: Your names and order for desktops (the overview's own; macOS's order stays as it is), and moving windows.
+    // MARK: Your names and order for desktops (the overview's own; macOS's order stays as it is), and restacking windows.
     /// The desktop whose name is being edited.
     @Published var renaming: String?
     /// The card being dragged to a new place.
     @Published var dragging: String?
-    /// The window row being dragged (onto another window to restack, onto a desktop to move it there).
+    /// The window row being dragged (onto another window on its desktop to restack).
     @Published var draggingWindow: OverviewWindow?
-    /// The desktop a dragged window would land on, to light it up.
-    @Published var windowDropSpace: Int?
     /// Restacking windows activates their apps (and may visit their desktop); the overview
     /// stays up through that instead of tucking away as it normally would.
     private(set) var rearranging = false
@@ -106,7 +104,6 @@ final class Overview: ObservableObject {
     func finishDrags() {
         dragging = nil
         draggingWindow = nil
-        windowDropSpace = nil
     }
 
     /// macOS's spaces with your names and order on them.
@@ -216,7 +213,6 @@ final class Overview: ObservableObject {
         note = nil
         dragging = nil
         draggingWindow = nil
-        windowDropSpace = nil
         hovered = nil
         query = ""
         onShowChange?(false)
@@ -325,25 +321,6 @@ final class Overview: ObservableObject {
                     if self.isShown { self.refresh(); self.onShowChange?(true) }
                 }
             }
-        }
-    }
-
-    /// Dropped onto another desktop: carries the window there. macOS won't let apps move other
-    /// apps' windows directly any more, so this holds the window by its title bar and presses
-    /// ⌃← / ⌃→, the way you'd drag it across by hand. The overview tucks away meanwhile.
-    func carry(_ window: OverviewWindow, to space: OverviewSpace) {
-        guard canControl else { note = "allow accessibility to move windows"; return }
-        guard window.spaceID != space.id,
-              let toWindow = Desktops.steps(from: currentSpace, to: window.spaceID, in: order),
-              let across = Desktops.steps(from: window.spaceID, to: space.id, in: order) else { return }
-        hide()
-        WindowFocus.queue.async {
-            defer { DispatchQueue.main.async { MainActor.assumeIsolated { self.show() } } }
-            WindowFocus.switchSpace(steps: toWindow)
-            if toWindow != 0 { usleep(UInt32(400_000 + abs(toWindow) * 200_000)) }
-            let carried = WindowFocus.carry(window: window.id, pid: window.pid, steps: across)
-            trace("overview: carried %@ %d desktop(s) over: %@", window.app, across, carried ? "yes" : "no grip")
-            if !carried { DispatchQueue.main.async { MainActor.assumeIsolated { self.note = "couldn't get hold of that window" } } }
         }
     }
 
@@ -484,59 +461,7 @@ enum WindowFocus {
         usleep(150_000)
     }
 
-    /// Holds the window by its title bar (just right of the green button, which is empty bar in
-    /// nearly every app), presses ⌃←/⌃→ `steps` times so it travels along, then lets go and puts
-    /// the pointer back.
-    static func carry(window id: CGWindowID, pid: pid_t, steps: Int) -> Bool {
-        guard steps != 0 else { return false }
-        // Apps only list windows on the desktop that's showing, so wait for the switch to settle.
-        var found: AXUIElement?
-        for _ in 0..<25 {
-            found = element(window: id, pid: pid)
-            if found != nil { break }
-            usleep(100_000)
-        }
-        guard let w = found else { return false }
-        usleep(150_000)
-        bringForward(window: id, pid: pid)
-        guard let grip = grip(of: w) else { return false }
-        let back = CGEvent(source: nil)?.location ?? grip
-        func mouse(_ type: CGEventType, _ at: CGPoint) {
-            CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
-        }
-        mouse(.mouseMoved, grip)
-        usleep(50_000)
-        mouse(.leftMouseDown, grip)
-        usleep(120_000)
-        mouse(.leftMouseDragged, CGPoint(x: grip.x + 1, y: grip.y))
-        usleep(120_000)
-        switchSpace(steps: steps)
-        usleep(UInt32(450_000 + abs(steps) * 250_000))
-        mouse(.leftMouseUp, CGPoint(x: grip.x + 1, y: grip.y))
-        usleep(50_000)
-        mouse(.mouseMoved, back)
-        return true
-    }
 
-    /// A point on the window's title bar to hold it by (screen coordinates, top-left origin).
-    private static func grip(of w: AXUIElement) -> CGPoint? {
-        func rect(_ element: AXUIElement) -> CGRect? {
-            var p: CFTypeRef?, s: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &p) == .success,
-                  AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &s) == .success else { return nil }
-            var origin = CGPoint.zero, size = CGSize.zero
-            AXValueGetValue(p as! AXValue, .cgPoint, &origin)
-            AXValueGetValue(s as! AXValue, .cgSize, &size)
-            return CGRect(origin: origin, size: size)
-        }
-        var zoom: CFTypeRef?
-        if AXUIElementCopyAttributeValue(w, kAXZoomButtonAttribute as CFString, &zoom) == .success,
-           let button = zoom, CFGetTypeID(button) == AXUIElementGetTypeID(), let z = rect(button as! AXUIElement) {
-            return CGPoint(x: z.maxX + 6, y: z.midY)
-        }
-        guard let frame = rect(w) else { return nil }
-        return CGPoint(x: frame.minX + 80, y: frame.minY + 10)
-    }
 }
 
 /// Chrome over AppleScript. Run only on `SpotifyScript.queue` (NSAppleScript isn't thread-safe),

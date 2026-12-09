@@ -179,7 +179,7 @@ struct OverviewView: View {
 
     private var footer: some View {
         HStack(spacing: 14) {
-            Text("type to search · drag desktops to reorder, windows to restack or move · hover a name to rename · esc to tuck it away")
+            Text("type to search · drag desktops to reorder, windows to restack · hover a name to rename · esc to tuck it away")
                 .font(Storybook.font(12).italic())
                 .foregroundStyle(.white.opacity(0.4))
             if let note = overview.note {
@@ -257,8 +257,7 @@ struct SpaceCard: View {
                     ForEach(space.windows) { window in
                         WindowRow(window: window, overview: overview,
                                   isWaiting: WaitingMarkers.isWaiting(windowTitle: window.title, folders: waiting.folders))
-                            // Drag a window onto another to change which is in front, or onto
-                            // another desktop to move it there.
+                            // Drag a window onto another on its desktop to change which is in front.
                             .opacity(overview.draggingWindow?.id == window.id ? 0.45 : 1)
                             .onDrag {
                                 overview.draggingWindow = window
@@ -277,9 +276,7 @@ struct SpaceCard: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(overview.windowDropSpace == space.id ? Ink.lilac.opacity(0.9)
-                              : space.isCurrent ? Ink.lilac.opacity(0.55) : Ink.paleBlue.opacity(0.14),
-                              lineWidth: overview.windowDropSpace == space.id ? 2 : 1)
+                .strokeBorder(space.isCurrent ? Ink.lilac.opacity(0.55) : Ink.paleBlue.opacity(0.14), lineWidth: 1)
         )
         .shadow(color: space.isCurrent ? Ink.lilac.opacity(0.25) : .clear, radius: 18)
         .overlay(alignment: .topTrailing) {
@@ -294,8 +291,7 @@ struct SpaceCard: View {
         .contextMenu {
             Button("Rename…") { overview.renaming = space.key }
         }
-        // Drag a card onto another to take its place (the overview's order only); a window
-        // dropped on another desktop's card moves there.
+        // Drag a card onto another to take its place (the overview's order only).
         .onDrag {
             overview.dragging = space.key
             return NSItemProvider(object: space.key as NSString)
@@ -304,34 +300,24 @@ struct SpaceCard: View {
     }
 }
 
-/// Moves a dragged card into place as it passes over the others; lights up a desktop while a
-/// window from another desktop is dragged over it.
+/// Moves a dragged card into place as it passes over the others.
 struct CardDrop: DropDelegate {
     let space: OverviewSpace
     let overview: Overview
 
     func dropEntered(info: DropInfo) {
-        if overview.dragging != nil {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { overview.moveDragged(onto: space.key) }
-            return
-        }
-        guard let w = overview.draggingWindow else { return }
-        overview.windowDropSpace = w.spaceID == space.id ? nil : space.id
-    }
-    func dropExited(info: DropInfo) {
-        if overview.windowDropSpace == space.id { overview.windowDropSpace = nil }
+        guard overview.dragging != nil else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { overview.moveDragged(onto: space.key) }
     }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func validateDrop(info: DropInfo) -> Bool { overview.dragging != nil || overview.draggingWindow != nil }
     func performDrop(info: DropInfo) -> Bool {
-        // A window dropped on another desktop's card goes to that desktop.
-        if let w = overview.draggingWindow, w.spaceID != space.id { overview.carry(w, to: space) }
         overview.finishDrags()
         return true
     }
 }
 
-/// A window row dropped on another row: same desktop restacks, another desktop carries it there.
+/// A window row dropped on another row on the same desktop takes its place in the stacking order.
 struct WindowDrop: DropDelegate {
     let target: OverviewWindow
     let overview: Overview
@@ -340,21 +326,14 @@ struct WindowDrop: DropDelegate {
         // A desktop card passing over this row: move the card, as if over the card itself.
         if overview.dragging != nil, let key = overview.spaces.first(where: { $0.id == target.spaceID })?.key {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { overview.moveDragged(onto: key) }
-            return
         }
-        guard let w = overview.draggingWindow else { return }
-        overview.windowDropSpace = w.spaceID == target.spaceID ? nil : target.spaceID
     }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func validateDrop(info: DropInfo) -> Bool { overview.draggingWindow != nil || overview.dragging != nil }
     func performDrop(info: DropInfo) -> Bool {
         defer { overview.finishDrags() }
         guard let w = overview.draggingWindow, w.id != target.id else { return true }
-        if w.spaceID == target.spaceID {
-            overview.restack(w, onto: target)
-        } else if let space = overview.spaces.first(where: { $0.id == target.spaceID }) {
-            overview.carry(w, to: space)
-        }
+        if w.spaceID == target.spaceID { overview.restack(w, onto: target) }
         return true
     }
 }
