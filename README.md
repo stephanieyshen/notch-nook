@@ -1,114 +1,73 @@
 # notch nook 🌙
 
-notch nook is a small macOS menu-bar app that turns the camera notch into a drawer. hovering over
-the notch opens the drawer; moving the pointer away or swiping up on the trackpad closes it. on
-macs without a notch, a small black pill at the top of the screen takes its place.
-
-the drawer is home to two original characters, a round blue forest creature and its fuzzy friend,
-painted in soft pastel blues and purples. it is a personal side project and still early, so some
-rough edges are expected.
+macOS menu-bar app. a drawer drops down from the camera notch on hover and closes when the pointer
+leaves or on a swipe up on the trackpad. macs without a notch get a black pill at the top of the
+screen. two original characters (a round blue creature and a fuzzy friend) live in the drawer.
 
 ## features
 
 ### now playing
+- current spotify track: album art, title, artist, progress bar, play/pause/skip
+- played part of the bar is a thin line with a slow sine wave; flat when paused
+- swells in the album's colour along the bottom of the drawer
+- characters ride the bar, hop on a press, jump ahead on a skip, sleep when playback stops, and get
+  sleepy on low battery when not charging
+- mac and airpods battery levels in the top corner
+- airpods noise control button: off, transparency, adaptive, noise cancellation
 
-the first tab shows the current spotify track: album art, title, artist, a progress bar and
-play/pause/skip controls. while a song plays, the played part of the progress bar is a thin line that
-carries a calm, steady wave that drifts along it and settles flat when playback pauses, and soft swells in the album's colour drift
-along the bottom of the drawer. the two characters ride the bar with the
-song, hop when a control is pressed, leap ahead on a skip and fall asleep when playback stops. they
-also become sleepy when the mac's battery is low and not charging.
-
-when the charger is plugged in, the closed notch briefly grows to either side: the blue creature
-hops for joy on the left, and on the right a small bolt appears beside the battery level, which
-counts up as a soft line fills beneath it. it fades away after a few seconds.
-
-the top corner of this tab shows the battery level of the mac and of any connected airpods. when
-airpods with noise control are connected, a button cycles between off, transparency, adaptive and
-noise cancellation.
+### charging
+- plugging in the charger widens the closed notch for a few seconds: the blue creature hops on the
+  left, a bolt and the battery level count up on the right
 
 ### lyrics
-
-the lyrics tab shows the words of the current spotify song in time with the music. the lyrics scroll
-upward as the song moves on, with the line being sung held in the centre with a soft glow and the
-surrounding lines smaller, in italics and fading towards the edges. a soft haze of the album's
-colour sits behind the current line, and the song's cover, title and artist sit in the top corner.
-along the bottom runs a faint copy of the waving progress bar, with the blue creature sitting at its
-start, swaying to the music and letting a small note float up each time a new line begins. songs
-without synced lyrics show their plain lyrics instead. lyrics come from
-[lrclib](https://lrclib.net), a free and open lyrics database; only the song's title, artist, album
-and length are sent, and only while the tab is open.
+- synced lyrics for the current spotify song, scrolling with the current line centred
+- falls back to plain lyrics when no synced ones exist
+- source: [lrclib](https://lrclib.net). sends only title, artist, album and length, and only while
+  the tab is open
 
 ### 4× video speed
-
-a 4× button sits beside the battery levels. it sets the video in chrome's front tab to four times
-normal speed, beyond the 2× limit of most players, and a second press returns it to normal.
-hovering over the button reveals a slider for any speed from 0.25× to 4×, in quarter steps. it
-requires chrome's View > Developer > Allow JavaScript from Apple Events setting. videos inside
-players embedded from another site, such as google drive's, also need the small helper extension
-in `ChromeExtension/` (see [setup](#setup)).
+- button beside the battery levels sets the video in chrome's front tab to 4×; pressing again resets
+  to 1×
+- hovering shows a slider from 0.25× to 4× in quarter steps
+- needs chrome's View > Developer > Allow JavaScript from Apple Events
+- videos in players embedded from another site (e.g. google drive) also need `ChromeExtension/`
 
 ### timer
-
-the timer accepts a task and a duration or time of day, such as "25", "1h30" or "at 3:15pm".
-while it runs, the task and the remaining time are shown on either side of the closed notch.
-when time is up, the drawer glows and chimes until the timer is marked done or snoozed. the
-timer survives restarts.
+- task plus a duration or time of day: "25", "1h30", "at 3:15pm"
+- task and time left shown on either side of the closed notch
+- glows and chimes when done until marked done or snoozed
+- survives restarts
 
 ### clipboard
-
-a history of the last 20 pieces of text copied anywhere on the mac, newest first, with the time
-each was copied. clicking an entry copies it again, and individual entries can be removed or the
-whole history cleared. items that password managers mark as concealed or transient are never
-recorded.
+- last 20 copied texts, newest first, with times
+- click to copy again; remove one or clear all
+- skips items marked concealed or transient (password managers)
 
 ### shelf
-
-the shelf keeps files close at hand. new screenshots and downloads are pinned automatically, and
-files can also be dropped onto the notch or pasted with ⌘V (including screenshots copied to the
-clipboard). pinned files can be dragged back out into any app, on any desktop. the shelf links to
-files where they already are rather than copying them, so unpinning a file or clearing the whole
-shelf with "clear all" leaves the files themselves in place.
-
-several files can be taken out at once. hovering over a file shows a small circle that selects it;
-⌘-clicking a file, or dragging a box across the empty space around the files, does the same.
-dragging any selected file then carries the whole selection together, and the selected files can
-also be unpinned in one go.
+- new screenshots and downloads pinned automatically
+- files can be dropped on the notch or pasted with ⌘V (including copied screenshots)
+- pinned files drag out into any app, on any desktop
+- links to files in place; unpinning or "clear all" never deletes them
+- multi-select: hover circle, ⌘-click or box drag; a selection drags out or unpins together
 
 ### mirror
-
-a mirrored view of the front camera for a quick check before a call. the camera runs only while
-this tab is open.
+- mirrored front camera; the camera runs only while the tab is open
 
 ### desktops overview
-
-a three-finger swipe down anywhere opens a translucent, full-screen overview of every desktop, its
-windows and the chrome tabs inside each window, with the characters sitting on the current
-desktop. clicking a window or tab switches to it, and tabs can be closed from the overview.
-typing filters the windows and tabs as each letter is entered; the arrow keys move the selection,
-return jumps to it and escape clears the search. when a coding agent is waiting for a reply, the
-window for its project is marked with a small sparkle.
-
-desktops can be renamed by hovering over a desktop's name and clicking the pencil, or by
-right-clicking its card; return keeps the new name, escape keeps the old one, and an empty name
-returns to the usual "Desktop 2". macOS itself has no desktop names, so these appear only in the
-overview. cards can also be dragged into a different order. both the names and the order belong to
-the overview and are remembered between launches: macOS does not let other apps rearrange its own
-desktops without taking over the pointer in mission control, so mission control and three-finger
-swipes keep their original order, while jumping to a desktop from the overview still lands on the
-right one.
-
-windows appear under their app's name, and chrome windows under their tabs; window titles are not
-read, so the overview needs no screen recording permission.
-
-the overview uses a downward swipe because the upward three-finger swipe belongs to mission
-control. it can also be opened from the ♪ menu-bar icon, and it closes on another swipe down,
-escape or a click on the background.
+- three-finger swipe down (or the ♪ menu-bar icon) opens a full-screen overview of every desktop,
+  its windows and chrome tabs; swipe down again, escape or a background click closes it
+- click a window or tab to jump to it; tabs can be closed
+- typing searches windows and tabs; arrows move, return jumps, escape clears
+- a sparkle marks the window of a project whose coding agent is waiting for a reply
+- desktops can be renamed (pencil on hover, or right-click); an empty name resets it
+- cards can be dragged into a new order
+- names and order exist only in the overview and persist between launches. macOS doesn't let apps
+  reorder desktops or move windows between them, so mission control keeps its own order
+- windows are listed by app name; titles aren't read, so no screen recording permission
 
 ## setup
 
-notch nook requires macOS 14 or later, the spotify desktop app and swift (the xcode command line tools are
-sufficient).
+needs macOS 14+, the spotify desktop app and swift (xcode command line tools are enough).
 
 ```sh
 scripts/build-app.sh --run   # build the app bundle and open it
@@ -116,28 +75,24 @@ swift build                  # build only
 scripts/test.sh              # run the tests
 ```
 
-`scripts/test.sh` is used instead of plain `swift test`, which cannot locate the testing plugin
-when only the command line tools are installed.
+`scripts/test.sh` replaces `swift test`, which can't find the testing plugin with only the command
+line tools.
 
-on first launch, macOS asks for permission to control spotify, which the now-playing tab depends
-on. a few features ask for further permissions when first used:
+permissions:
+- **automation (spotify)**: now playing, asked on first launch
+- **accessibility**: airpods modes, bringing a window to the front from the overview
+- **camera**: mirror
 
-- **accessibility**: switching airpods modes, and bringing a window to the front from the desktops overview
-- **camera**: the mirror tab
+chrome helper extension (for embedded videos): `chrome://extensions` > developer mode > load
+unpacked > `ChromeExtension`. it only listens for notch nook's speed message.
 
-for the 4× button, chrome needs View > Developer > Allow JavaScript from Apple Events. to reach
-videos in embedded players such as google drive's, load the helper extension: open
-`chrome://extensions`, turn on developer mode, choose "load unpacked" and select the
-`ChromeExtension` folder. the extension only listens for notch nook's speed message and changes
-nothing else.
-
-notch nook can be quit from the ♪ menu-bar icon.
+quit from the ♪ menu-bar icon.
 
 ## code
 
-- `Sources/NotchNook/`: the app: the drawer and its tabs, the characters, and the desktops overview
-- `Sources/NotchNookCore/`: self-contained logic such as parsing and gesture detection, with tests
-- `ChromeExtension/`: the optional helper for the 4× button
+- `Sources/NotchNook/`: the app (drawer, tabs, characters, desktops overview)
+- `Sources/NotchNookCore/`: pure logic (parsing, gestures, ordering) with tests
+- `ChromeExtension/`: helper for the 4× button
 
 ## roadmap
 
@@ -145,11 +100,13 @@ notch nook can be quit from the ♪ menu-bar icon.
 - [x] characters that ride the progress bar and nap when the music stops
 - [x] timer beside the notch
 - [x] mirror
-- [x] shelf for screenshots and downloads
+- [x] shelf, with multi-select
 - [x] desktops overview, with search
+- [x] desktop names and order in the overview
 - [x] clipboard history
 - [x] airpods and mac battery
-- [x] 4× video speed, with a speed slider
+- [x] charging animation
+- [x] 4× video speed, with a slider
 - [x] synced lyrics
-- [x] a gently waving progress line
+- [x] waving progress line
 - [ ] characters that react when hovered over
