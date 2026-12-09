@@ -482,22 +482,3 @@ import Testing
         #expect(DesktopArrangement.customName("Desktop 1", usual: "Desktop 1") == nil)
     }
 }
-
-@Suite struct WindowLayeringTests {
-    @Test func toTheFrontIsOneRaise() {
-        let plan = WindowLayering.plan(moving: "c", onto: "a", in: ["a", "b", "c"])
-        #expect(plan?.order == ["c", "a", "b"])
-        #expect(plan?.raises == ["c"])
-    }
-
-    @Test func intoTheMiddleRaisesThoseAboveAfterIt() {
-        let plan = WindowLayering.plan(moving: "a", onto: "c", in: ["a", "b", "c", "d"])
-        #expect(plan?.order == ["b", "c", "a", "d"])
-        #expect(plan?.raises == ["a", "c", "b"])   // a, then c over it, then b on top
-    }
-
-    @Test func nothingToDo() {
-        #expect(WindowLayering.plan(moving: "a", onto: "a", in: ["a", "b"]) == nil)
-        #expect(WindowLayering.plan(moving: "x", onto: "a", in: ["a", "b"]) == nil)
-    }
-}

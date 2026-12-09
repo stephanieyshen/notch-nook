@@ -211,7 +211,7 @@ final class NotchController {
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
-                    guard let self, self.overview.isShown, !self.overview.rearranging else { return }
+                    guard let self, self.overview.isShown else { return }
                     let app = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.localizedName
                     trace("overview: hidden by %@%@", name == NSWorkspace.activeSpaceDidChangeNotification ? "space change" : "app activation",
                           app.map { " (\($0))" } ?? "")

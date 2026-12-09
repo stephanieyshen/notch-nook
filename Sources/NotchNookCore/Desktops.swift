@@ -67,17 +67,3 @@ public enum DesktopArrangement {
         return name.isEmpty || name == usual ? nil : String(name.prefix(40))
     }
 }
-
-/// Changing which window is in front of which, by raising windows one at a time.
-public enum WindowLayering {
-    /// Dropping `moved` onto `target` puts it at the target's place in the front-to-back order.
-    /// Returns the new order and the windows to raise, in turn, to get there: the moved window
-    /// first, then each window that should stay above it, from the back forward.
-    public static func plan<T: Equatable>(moving moved: T, onto target: T, in order: [T]) -> (order: [T], raises: [T])? {
-        guard moved != target, let from = order.firstIndex(of: moved), let to = order.firstIndex(of: target) else { return nil }
-        var result = order
-        result.remove(at: from)
-        result.insert(moved, at: to)
-        return (result, [moved] + result[..<to].reversed())
-    }
-}

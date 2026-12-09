@@ -179,25 +179,9 @@ struct OverviewView: View {
 
     private var footer: some View {
         HStack(spacing: 14) {
-            Text("type to search · drag desktops to reorder, windows to restack · hover a name to rename · esc to tuck it away")
+            Text("type to search · drag desktops to reorder · hover a name to rename · esc to tuck it away")
                 .font(Storybook.font(12).italic())
                 .foregroundStyle(.white.opacity(0.4))
-            if let note = overview.note {
-                Text(note)
-                    .font(Storybook.font(12).italic())
-                    .foregroundStyle(Ink.lilac)
-            }
-            if !overview.canControl {
-                Button { overview.askForControl() } label: {
-                    Text("allow moving windows")
-                        .font(Storybook.font(12))
-                        .foregroundStyle(Ink.navy)
-                        .padding(.horizontal, 11).padding(.vertical, 4)
-                        .background(Capsule().fill(Ink.paleBlue.opacity(0.85)))
-                }
-                .buttonStyle(.plain)
-                .help("Needs Accessibility permission (rebuilding the app can reset it)")
-            }
         }
     }
 }
@@ -257,13 +241,6 @@ struct SpaceCard: View {
                     ForEach(space.windows) { window in
                         WindowRow(window: window, overview: overview,
                                   isWaiting: WaitingMarkers.isWaiting(windowTitle: window.title, folders: waiting.folders))
-                            // Drag a window onto another on its desktop to change which is in front.
-                            .opacity(overview.draggingWindow?.id == window.id ? 0.45 : 1)
-                            .onDrag {
-                                overview.draggingWindow = window
-                                return NSItemProvider(object: "window \(window.id)" as NSString)
-                            }
-                            .onDrop(of: [.plainText], delegate: WindowDrop(target: window, overview: overview))
                     }
                 }
             }
@@ -310,30 +287,9 @@ struct CardDrop: DropDelegate {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { overview.moveDragged(onto: space.key) }
     }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-    func validateDrop(info: DropInfo) -> Bool { overview.dragging != nil || overview.draggingWindow != nil }
+    func validateDrop(info: DropInfo) -> Bool { overview.dragging != nil }
     func performDrop(info: DropInfo) -> Bool {
         overview.finishDrags()
-        return true
-    }
-}
-
-/// A window row dropped on another row on the same desktop takes its place in the stacking order.
-struct WindowDrop: DropDelegate {
-    let target: OverviewWindow
-    let overview: Overview
-
-    func dropEntered(info: DropInfo) {
-        // A desktop card passing over this row: move the card, as if over the card itself.
-        if overview.dragging != nil, let key = overview.spaces.first(where: { $0.id == target.spaceID })?.key {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { overview.moveDragged(onto: key) }
-        }
-    }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-    func validateDrop(info: DropInfo) -> Bool { overview.draggingWindow != nil || overview.dragging != nil }
-    func performDrop(info: DropInfo) -> Bool {
-        defer { overview.finishDrags() }
-        guard let w = overview.draggingWindow, w.id != target.id else { return true }
-        if w.spaceID == target.spaceID { overview.restack(w, onto: target) }
         return true
     }
 }

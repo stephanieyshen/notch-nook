@@ -52,16 +52,11 @@ final class Overview: ObservableObject {
     private var order: [Int] = []
     private var currentSpace = 0
 
-    // MARK: Your names and order for desktops (the overview's own; macOS's order stays as it is), and restacking windows.
+    // MARK: Your names and order for desktops (the overview's own; macOS's order stays as it is).
     /// The desktop whose name is being edited.
     @Published var renaming: String?
     /// The card being dragged to a new place.
     @Published var dragging: String?
-    /// The window row being dragged (onto another window on its desktop to restack).
-    @Published var draggingWindow: OverviewWindow?
-    /// Restacking windows activates their apps (and may visit their desktop); the overview
-    /// stays up through that instead of tucking away as it normally would.
-    private(set) var rearranging = false
     /// The card under the pointer (shows its rename pencil).
     @Published var hoveredCard: String?
     private let defaults = UserDefaults.standard
@@ -73,16 +68,6 @@ final class Overview: ObservableObject {
         get { defaults.stringArray(forKey: "overview.order") ?? [] }
         set { defaults.set(newValue, forKey: "overview.order") }
     }
-    /// Accessibility, needed to move windows for real.
-    @Published private(set) var canControl = AXIsProcessTrusted()
-    /// A short note when moving something didn't work.
-    @Published var note: String?
-
-    func askForControl() {
-        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        canControl = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
-    }
-
     func rename(_ key: String, to typed: String) {
         renaming = nil
         guard let i = spaces.firstIndex(where: { $0.key == key }) else { return }
@@ -103,7 +88,6 @@ final class Overview: ObservableObject {
     /// A drag ended (dropped, or let go somewhere else).
     func finishDrags() {
         dragging = nil
-        draggingWindow = nil
     }
 
     /// macOS's spaces with your names and order on them.
@@ -200,8 +184,6 @@ final class Overview: ObservableObject {
 
     func show() {
         refresh()
-        UserDefaults.standard.removeObject(forKey: "overview.order")   // the old overview-only order
-        trace("overview: accessibility %@", canControl ? "on" : "off")
         isShown = true
         onShowChange?(true)
     }
@@ -210,9 +192,7 @@ final class Overview: ObservableObject {
         guard isShown else { return }
         isShown = false
         renaming = nil
-        note = nil
         dragging = nil
-        draggingWindow = nil
         hovered = nil
         query = ""
         onShowChange?(false)
@@ -223,7 +203,6 @@ final class Overview: ObservableObject {
     func refresh() {
         let read = SpaceReader.read()
         spaces = named(read.spaces)
-        canControl = AXIsProcessTrusted()
         order = read.order
         currentSpace = read.current
         fetchTabs()
@@ -288,38 +267,6 @@ final class Overview: ObservableObject {
             DispatchQueue.main.async {
                 NSRunningApplication(processIdentifier: window.pid)?.activate()
                 trace("overview: focused %@ (%d spaces over, raised %@)", window.app, steps, raised ? "yes" : "no")
-            }
-        }
-    }
-
-    /// Dropped onto another window on the same desktop: it takes that window's place in the
-    /// stack. The windows are raised one by one (visiting that desktop if it isn't this one).
-    func restack(_ moved: OverviewWindow, onto target: OverviewWindow) {
-        guard canControl else { note = "allow accessibility to move windows"; return }
-        guard moved.spaceID == target.spaceID, let s = spaces.firstIndex(where: { $0.id == moved.spaceID }),
-              let plan = WindowLayering.plan(moving: moved.id, onto: target.id, in: spaces[s].windows.map(\.id))
-        else { return }
-        let byID = Dictionary(uniqueKeysWithValues: spaces[s].windows.map { ($0.id, $0) })
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            spaces[s] = OverviewSpace(id: spaces[s].id, key: spaces[s].key, usualName: spaces[s].usualName, name: spaces[s].name,
-                                      isCurrent: spaces[s].isCurrent, windows: plan.order.compactMap { byID[$0] })
-        }
-        let raises = plan.raises.compactMap { byID[$0] }.map { ($0.id, $0.pid) }
-        let away = Desktops.steps(from: currentSpace, to: moved.spaceID, in: order) ?? 0
-        rearranging = true
-        WindowFocus.queue.async {
-            WindowFocus.switchSpace(steps: away)
-            if away != 0 { usleep(UInt32(300_000 + abs(away) * 150_000)) }
-            for (id, pid) in raises { WindowFocus.bringForward(window: id, pid: pid) }
-            WindowFocus.switchSpace(steps: -away)
-            if away != 0 { usleep(UInt32(300_000 + abs(away) * 150_000)) }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    trace("overview: restacked %d window(s)", raises.count)
-                    self.rearranging = false
-                    // Raising activated other apps; take the keyboard back for search and esc.
-                    if self.isShown { self.refresh(); self.onShowChange?(true) }
-                }
             }
         }
     }
@@ -452,16 +399,6 @@ enum WindowFocus {
             return getWindow(w, &wid) == .success && wid == id
         }
     }
-
-    /// Raises a window above everything else on its desktop: its own app's windows (AX), then
-    /// other apps' (activating the app brings just its main window forward).
-    static func bringForward(window id: CGWindowID, pid: pid_t) {
-        guard raise(window: id, pid: pid) else { return }
-        DispatchQueue.main.sync { _ = NSRunningApplication(processIdentifier: pid)?.activate() }
-        usleep(150_000)
-    }
-
-
 }
 
 /// Chrome over AppleScript. Run only on `SpotifyScript.queue` (NSAppleScript isn't thread-safe),
