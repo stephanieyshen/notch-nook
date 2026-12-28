@@ -5,6 +5,7 @@ import NotchNookCore
 struct TabBar: View {
     @ObservedObject var drawer: DrawerModel
     @ObservedObject var timer: FocusTimer
+    @ObservedObject var claude: ClaudeWatcher
 
     var body: some View {
         HStack(spacing: 0) {
@@ -19,12 +20,16 @@ struct TabBar: View {
                         .fontWeight(.semibold)
                         .frame(width: 13, height: 13)
                         .foregroundStyle(tab == drawer.tab ? Color.white : Color.white.opacity(0.4))
-                        .frame(width: 24, height: 22)
+                        .frame(width: 21, height: 22)   // seven of these just fit beside the notch
                         .background(Capsule().fill(Color.white.opacity(tab == drawer.tab ? 0.12 : 0)))
                         .overlay(alignment: .topTrailing) {
                             // A little dot on the timer tab while one is running elsewhere.
                             if tab == .timer && timer.isActive && drawer.tab != .timer {
                                 Circle().fill(Ink.paleBlue).frame(width: 4, height: 4).offset(x: -3, y: 2)
+                            }
+                            // And on the Claude tab while a session needs you.
+                            if tab == .claude && claude.needsYou && drawer.tab != .claude {
+                                Circle().fill(Ink.blush).frame(width: 4, height: 4).offset(x: -2, y: 2)
                             }
                         }
                         .contentShape(Rectangle())

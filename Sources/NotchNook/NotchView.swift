@@ -9,7 +9,7 @@ struct NotchView: View {
     @ObservedObject var player: SpotifyPlayer
     let pet: Pet
     @ObservedObject var airPods: AirPodsControl
-    @ObservedObject var waiting: WaitingWatcher
+    @ObservedObject var claude: ClaudeWatcher
     @ObservedObject var timer: FocusTimer
     @ObservedObject var mirror: CameraMirror
     @ObservedObject var shelf: ShelfModel
@@ -17,6 +17,7 @@ struct NotchView: View {
     @ObservedObject var clipboard: ClipboardHistory
     @ObservedObject var videoSpeed: VideoSpeed
     let lyrics: LyricsModel
+    let jump: (OverviewWindow) -> Void
 
     private let flare: CGFloat = 8   // little outward curve where the shape meets the menu bar
 
@@ -47,7 +48,7 @@ struct NotchView: View {
                 if open {
                     // Tabs on the left of the notch, a running timer on its right.
                     HStack {
-                        TabBar(drawer: drawer, timer: timer)
+                        TabBar(drawer: drawer, timer: timer, claude: claude)
                         Spacer()
                         // Batteries sit by the AirPods button on the music tab; elsewhere, the running timer.
                         if drawer.tab == .music {
@@ -80,26 +81,12 @@ struct NotchView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .overlay(alignment: .top) {
-            // Your coding agent is waiting on you: the creature peeks down from under the closed
-            // notch, just its ears and eyes showing. The clipped box is the notch's bottom edge.
-            ZStack(alignment: .top) {
-                if waiting.isWaiting && !open {
-                    PeekingPet().transition(.move(edge: .top))
-                }
-            }
-            .frame(width: PeekingPet.size.width, height: PeekingPet.size.height, alignment: .top)
-            .clipped()
-            // Scoped to the peek only, so it doesn't slow down the drawer opening.
-            .animation(.easeInOut(duration: 0.9), value: waiting.isWaiting)
-            .offset(x: drawer.notchSize.width / 2 - PeekingPet.size.width / 2 - 6, y: drawer.notchSize.height)
-            .allowsHitTesting(false)
-        }
     }
 
     @ViewBuilder private var content: some View {
         switch drawer.tab {
         case .music: NowPlayingCard(player: player, pet: pet, airPods: airPods)
+        case .claude: ClaudeCard(claude: claude, jump: jump)
         case .lyrics: LyricsCard(player: player, lyrics: lyrics, pet: pet)
         case .timer: TimerCard(timer: timer)
         case .clips: ClipboardCard(history: clipboard)
@@ -129,27 +116,6 @@ struct NotchView: View {
             .animation(.easeInOut(duration: 0.8), value: player.accent)
             .animation(.easeInOut(duration: 0.8), value: drawer.tab)
         }
-    }
-}
-
-/// The creature hanging upside down over the notch's edge, peeking at you. Only the top of
-/// its head shows: ears, sprout and eyes. It sways a little and blinks.
-struct PeekingPet: View {
-    static let size = CGSize(width: 44, height: 20)
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { ctx, size in
-                let dip = 0.8 * sin(t * 0.9)   // slow breath in and out of the notch
-                ctx.translateBy(x: 0, y: dip)
-                ctx.scaleBy(x: 1, y: -1)       // upside down: y flips, so +10 means 10pt above the edge
-                // Feet land 10pt above the edge, so only the crown (about 9pt) pokes out.
-                PetPainter(mood: .idle, lift: 0, t: t)
-                    .paint(&ctx, center: CGPoint(x: size.width / 2 + sin(t * 0.7) * 0.6, y: 10))
-            }
-        }
-        .frame(width: Self.size.width, height: Self.size.height)
     }
 }
 

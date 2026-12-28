@@ -36,7 +36,7 @@ struct Frost: NSViewRepresentable {
 struct OverviewView: View {
     @ObservedObject var overview: Overview
     @ObservedObject var timer: FocusTimer
-    @ObservedObject var waiting: WaitingWatcher
+    @ObservedObject var claude: ClaudeWatcher
 
     var body: some View {
         ZStack {
@@ -132,7 +132,7 @@ struct OverviewView: View {
                             .background(Capsule().fill(Ink.lilac.opacity(0.12)))
                     }
                     if !unmatchedWaiting.isEmpty {
-                        Label("a coding agent is waiting in \(unmatchedWaiting.joined(separator: ", "))", systemImage: "sparkle")
+                        Label("Claude is waiting in \(unmatchedWaiting.joined(separator: ", "))", systemImage: "sparkle")
                             .font(Storybook.font(13))
                             .foregroundStyle(Ink.lilac)
                             .padding(.horizontal, 10).padding(.vertical, 3)
@@ -143,12 +143,9 @@ struct OverviewView: View {
         }
     }
 
-    /// Waiting projects with no window that shows them (e.g. titles not readable).
+    /// Projects with a session that needs you whose window hasn't been found.
     private var unmatchedWaiting: [String] {
-        let titles = overview.spaces.flatMap(\.windows).map(\.title)
-        return waiting.folders.filter { folder in
-            !titles.contains { WaitingMarkers.isWaiting(windowTitle: $0, folders: [folder]) }
-        }
+        claude.sessions.filter { $0.state.needsYou && $0.window == nil }.map(\.folder)
     }
 
     private var summary: String {
@@ -165,7 +162,7 @@ struct OverviewView: View {
             ScrollView([.horizontal, .vertical], showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(overview.visibleSpaces) { space in
-                        SpaceCard(space: space, overview: overview, waiting: waiting)
+                        SpaceCard(space: space, overview: overview, claude: claude)
                             .frame(width: width)
                     }
                 }
@@ -190,7 +187,12 @@ struct OverviewView: View {
 struct SpaceCard: View {
     let space: OverviewSpace
     @ObservedObject var overview: Overview
-    @ObservedObject var waiting: WaitingWatcher
+    @ObservedObject var claude: ClaudeWatcher
+
+    /// Windows holding a Claude session that needs you.
+    private var waitingWindows: Set<CGWindowID> {
+        Set(claude.sessions.filter { $0.state.needsYou }.compactMap { $0.window?.id })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -216,11 +218,11 @@ struct SpaceCard: View {
                         .buttonStyle(.plain)
                         .help("Rename this desktop")
                     }
-                    if space.windows.contains(where: { WaitingMarkers.isWaiting(windowTitle: $0.title, folders: waiting.folders) }) {
+                    if space.windows.contains(where: { waitingWindows.contains($0.id) }) {
                         Image(systemName: "sparkle")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Ink.lilac)
-                            .help("A coding agent is waiting on you here")
+                            .help("A Claude session is waiting on you here")
                     }
                     Spacer()
                 }
@@ -240,7 +242,7 @@ struct SpaceCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(space.windows) { window in
                         WindowRow(window: window, overview: overview,
-                                  isWaiting: WaitingMarkers.isWaiting(windowTitle: window.title, folders: waiting.folders))
+                                  isWaiting: waitingWindows.contains(window.id))
                     }
                 }
             }

@@ -113,18 +113,6 @@ import Testing
     }
 }
 
-@Suite struct WaitingMarkersTests {
-    let now = Date(timeIntervalSince1970: 50_000)
-
-    @Test func noMarkersMeansNotWaiting() { #expect(!WaitingMarkers.isWaiting(markerDates: [], now: now)) }
-    @Test func freshMarkerMeansWaiting() {
-        #expect(WaitingMarkers.isWaiting(markerDates: [now.addingTimeInterval(-60)], now: now))
-    }
-    @Test func ignoresLeftoversFromOldSessions() {
-        #expect(!WaitingMarkers.isWaiting(markerDates: [now.addingTimeInterval(-WaitingMarkers.staleAfter - 1)], now: now))
-    }
-}
-
 @Suite struct SoundPanelTests {
     func row(_ role: String, _ title: String) -> SoundPanel.Row { .init(role: role, title: title) }
     var rows: [SoundPanel.Row] {
@@ -262,15 +250,51 @@ import Testing
     }
 }
 
-@Suite struct WaitingWindowTests {
-    @Test func folderFromMarker() {
-        #expect(WaitingMarkers.folder(fromMarker: "/Users/me/code/notch-nook\n") == "notch-nook")
-        #expect(WaitingMarkers.folder(fromMarker: "") == nil)
+@Suite struct ClaudeSessionsTests {
+    @Test func parsesAStateFile() {
+        let r = ClaudeSessions.parse("asking\n/Users/me/code/notch-nook\n2920\n")
+        #expect(r == ClaudeSessions.Record(state: .asking, folder: "notch-nook", pid: 2920))
     }
-    @Test func matchesTitles() {
-        #expect(WaitingMarkers.isWaiting(windowTitle: "README.md — Notch-Nook", folders: ["notch-nook"]))
-        #expect(!WaitingMarkers.isWaiting(windowTitle: "Inbox", folders: ["notch-nook"]))
-        #expect(!WaitingMarkers.isWaiting(windowTitle: nil, folders: ["notch-nook"]))
+    @Test func parsesWithoutAPidOrFolder() {
+        #expect(ClaudeSessions.parse("done\n/Users/me/x\n\n")?.pid == nil)
+        #expect(ClaudeSessions.parse("working")?.folder == "somewhere")
+        #expect(ClaudeSessions.parse("") == nil)
+        #expect(ClaudeSessions.parse("/Users/me/code/old-marker") == nil)
+    }
+    @Test func onlyWorkingSessionsDontNeedYou() {
+        #expect(ClaudeSessions.State.asking.needsYou)
+        #expect(ClaudeSessions.State.done.needsYou)
+        #expect(!ClaudeSessions.State.working.needsYou)
+    }
+    @Test func listsTheOnesNeedingYouFirst() {
+        let t = Date(timeIntervalSince1970: 1000)
+        let items: [(String, ClaudeSessions.State, Date)] = [
+            ("b-working", .working, t), ("done-new", .done, t.addingTimeInterval(50)),
+            ("a-working", .working, t.addingTimeInterval(9)), ("asking", .asking, t.addingTimeInterval(90)),
+            ("done-old", .done, t),
+        ]
+        let sorted = ClaudeSessions.inOrder(items, state: { $0.1 }, since: { $0.2 }, folder: { $0.0 })
+        #expect(sorted.map(\.0) == ["asking", "done-old", "done-new", "a-working", "b-working"])
+    }
+    @Test func picksTheWindowByItsTitle() {
+        let windows: [(id: UInt32, title: String?)] = [(1, "main.swift — nook-site"), (2, "README.md — Notch-Nook"), (3, nil)]
+        #expect(ClaudeSessions.window(for: "notch-nook", among: windows) == 2)
+        #expect(ClaudeSessions.window(for: "nook-site", among: windows) == 1)
+        #expect(ClaudeSessions.window(for: "elsewhere", among: windows) == nil)
+    }
+    @Test func prefersTheFolderAsTheWholeName() {
+        let windows: [(id: UInt32, title: String?)] = [(1, "a.txt — notch-nook"), (2, "b.txt — nook")]
+        #expect(ClaudeSessions.window(for: "nook", among: windows) == 2)
+    }
+    @Test func anAppWithOneWindowNeedsNoTitle() {
+        #expect(ClaudeSessions.window(for: "notch-nook", among: [(id: 7, title: nil)]) == 7)
+        #expect(ClaudeSessions.window(for: "notch-nook", among: [(id: 7, title: nil), (id: 8, title: nil)]) == nil)
+        #expect(ClaudeSessions.window(for: "notch-nook", among: []) == nil)
+    }
+    @Test func agesReadShort() {
+        #expect(ClaudeSessions.age(20) == "now")
+        #expect(ClaudeSessions.age(260) == "4m")
+        #expect(ClaudeSessions.age(7300) == "2h")
     }
 }
 

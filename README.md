@@ -15,6 +15,21 @@ screen. two original characters (a round blue creature and a fuzzy friend) live 
 - mac and airpods battery levels in the top corner
 - airpods noise control button: off, transparency, adaptive, noise cancellation
 
+### claude sessions
+- lists every claude code session: project folder, state, and the desktop its window is on
+- states: needs your answer (permission prompt or question), your turn (finished), working;
+  sessions that need you are listed first, longest wait at the top
+- click a row to switch to that desktop and raise the window
+- a dot on the tab icon while any session needs you
+- needs the hook `~/.claude/hooks/notch-signal.sh` on the Notification, Stop, UserPromptSubmit,
+  PostToolUse and SessionEnd events in `~/.claude/settings.json`; it writes one file per session
+  to `~/.notch-nook/sessions`
+- a session appears after its first prompt and is dropped when its claude process exits
+- the window is matched by the project folder in its title, read over accessibility; a window on
+  another desktop may show no desktop until that desktop has been visited once
+- after a permission prompt is approved, the row stays on "needs your answer" until that tool
+  finishes (no hook fires on approval)
+
 ### charging
 - plugging in the charger widens the closed notch for a few seconds: the blue creature hops on the
   left, a bolt and the battery level count up on the right
@@ -58,7 +73,7 @@ screen. two original characters (a round blue creature and a fuzzy friend) live 
   its windows and chrome tabs; swipe down again, escape or a background click closes it
 - click a window or tab to jump to it; tabs can be closed
 - typing searches windows and tabs; arrows move, return jumps, escape clears
-- a sparkle marks the window of a project whose coding agent is waiting for a reply
+- a sparkle marks the window of a claude session that needs you
 - desktops can be renamed (pencil on hover, or right-click); an empty name resets it
 - cards can be dragged into a new order
 - names and order exist only in the overview and persist between launches. macOS doesn't let apps

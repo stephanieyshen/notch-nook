@@ -16,16 +16,16 @@ final class DrawerModel: ObservableObject {
     @Published var dropTargeted = false
 
     enum Tab: CaseIterable {
-        case music, lyrics, timer, clips, shelf, mirror
+        case music, claude, lyrics, timer, clips, shelf, mirror
         var symbol: String {
             switch self {
-            case .music: "music.note"; case .lyrics: "quote.bubble"; case .timer: "hourglass"; case .clips: "doc.on.clipboard"
+            case .music: "music.note"; case .claude: "sparkle"; case .lyrics: "quote.bubble"; case .timer: "hourglass"; case .clips: "doc.on.clipboard"
             case .shelf: "tray.full"; case .mirror: "person.crop.square"
             }
         }
         var title: String {
             switch self {
-            case .music: "Now playing"; case .lyrics: "Lyrics"; case .timer: "Timer"; case .clips: "Clipboard"; case .shelf: "Shelf"; case .mirror: "Mirror"
+            case .music: "Now playing"; case .claude: "Claude sessions"; case .lyrics: "Lyrics"; case .timer: "Timer"; case .clips: "Clipboard"; case .shelf: "Shelf"; case .mirror: "Mirror"
             }
         }
     }
@@ -116,7 +116,7 @@ final class NotchController {
     let player = SpotifyPlayer()
     let pet = Pet()
     let airPods = AirPodsControl()
-    let waiting = WaitingWatcher()
+    let claude = ClaudeWatcher()
     let timer = FocusTimer()
     let mirror = CameraMirror()
     let shelf = ShelfModel()
@@ -140,8 +140,9 @@ final class NotchController {
     private var suppressUntilExit = false
 
     func start() {
-        let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods, waiting: waiting,
-                             timer: timer, mirror: mirror, shelf: shelf, battery: battery, clipboard: clipboard, videoSpeed: videoSpeed, lyrics: lyrics)
+        let root = NotchView(drawer: drawer, player: player, pet: pet, airPods: airPods, claude: claude,
+                             timer: timer, mirror: mirror, shelf: shelf, battery: battery, clipboard: clipboard, videoSpeed: videoSpeed, lyrics: lyrics,
+                             jump: { [overview] window in overview.jump(to: window) })
         let host = DropHostingView(rootView: root)
         host.onDragChange = { [weak self] inside in
             guard let self else { return }
@@ -158,7 +159,8 @@ final class NotchController {
         panel.orderFrontRegardless()
         installMonitors()
         player.start()
-        waiting.start()
+        claude.readSpaces = { [overview] in overview.readSpaces() }
+        claude.start()
         airPods.refresh()
         shelf.startWatching()
         startOverview()
@@ -201,7 +203,7 @@ final class NotchController {
     /// A three-finger swipe down shows every desktop; another (or esc, or a click) tucks it away.
     /// Down, because three fingers up is Mission Control; App Exposé (down) is off by default.
     private func startOverview() {
-        overviewPanel.contentView = NSHostingView(rootView: OverviewView(overview: overview, timer: timer, waiting: waiting))
+        overviewPanel.contentView = NSHostingView(rootView: OverviewView(overview: overview, timer: timer, claude: claude))
         overview.onShowChange = { [weak self] shown in self?.overviewShown(shown) }
         Multitouch.start { [weak self] direction in
             if direction == .down { self?.overview.toggle() }

@@ -271,6 +271,17 @@ final class Overview: ObservableObject {
         }
     }
 
+    /// Desktops and their windows with your names on them, without changing what the overview shows.
+    func readSpaces() -> [OverviewSpace] { named(SpaceReader.read().spaces) }
+
+    /// Goes to a window from outside the overview (the Claude tab), wherever it is by now.
+    func jump(to window: OverviewWindow) {
+        let read = SpaceReader.read()
+        order = read.order
+        currentSpace = read.current
+        focus(read.spaces.flatMap(\.windows).first { $0.id == window.id } ?? window)
+    }
+
     func close(_ tab: BrowserTab, in window: OverviewWindow) {
         guard let chromeID = chromeIDs[window.id] else { return }
         // Drop it right away; Chrome's numbering shifts, so re-read afterwards.
