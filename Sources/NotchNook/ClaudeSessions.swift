@@ -106,6 +106,7 @@ final class ClaudeWatcher: ObservableObject {
         let desktops = Dictionary(spaces.flatMap { s in s.windows.map { ($0.id, s.name) } }, uniquingKeysWith: { a, _ in a })
         let wanted = read.map { (id: $0.id, folder: $0.folder, pid: $0.pid) }
         let titles = titles
+        let remembered = remembered
         matching = true
         Self.queue.async {
             var found: [String: OverviewWindow] = [:]
@@ -118,6 +119,8 @@ final class ClaudeWatcher: ObservableObject {
                     for app in Set(candidates.map(\.pid)) { titles.refresh(pid: app) }
                 }
                 let pick = ClaudeSessions.window(for: s.folder, among: candidates.map { (id: $0.id, title: titles.title(of: $0.id)) })
+                    // No title to go by (its desktop hasn't been visited since launch): where it was last time.
+                    ?? remembered[s.id].flatMap { id in candidates.first { $0.id == id }?.id }
                 if let pick, let window = candidates.first(where: { $0.id == pick }) { found[s.id] = window }
                 notes.append("\(s.folder): \(candidates.count) windows, \(candidates.filter { titles.title(of: $0.id) != nil }.count) titled, picked \(pick.map(String.init) ?? "none")")
             }
@@ -132,6 +135,10 @@ final class ClaudeWatcher: ObservableObject {
                         trace("claude: %@ (accessibility %@)", summary, AXIsProcessTrusted() ? "on" : "off")
                     }
                     self.places = places
+                    let live = Set(self.read.map(\.id))
+                    let before = self.remembered
+                    let after = before.filter { live.contains($0.key) }.merging(found.mapValues(\.id)) { _, new in new }
+                    if after != before { self.remembered = after }
                     self.publish()
                 }
             }
@@ -139,6 +146,13 @@ final class ClaudeWatcher: ObservableObject {
     }
 
     private var lastSummary = ""
+
+    /// Each session's window id from the last match, kept across relaunches (ids last as long as
+    /// the window does), for windows whose titles can't be read yet.
+    private var remembered: [String: CGWindowID] {
+        get { (UserDefaults.standard.dictionary(forKey: "claude.windows") as? [String: Int] ?? [:]).mapValues { CGWindowID($0) } }
+        set { UserDefaults.standard.set(newValue.mapValues { Int($0) }, forKey: "claude.windows") }
+    }
 
     /// A process and everything above it (its app's main process among them).
     nonisolated private static func ancestors(of pid: pid_t) -> Set<pid_t> {
