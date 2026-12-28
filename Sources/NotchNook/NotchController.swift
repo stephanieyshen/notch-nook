@@ -38,7 +38,12 @@ final class DrawerModel: ObservableObject {
     /// Width of each "ear" beside the closed notch while a timer runs.
     static let earWidth: CGFloat = 74
 
-    static func contentHeight(for tab: Tab) -> CGFloat { tab == .mirror ? mirrorHeight : contentHeight }
+    /// Room for five sessions without scrolling.
+    static let claudeHeight: CGFloat = 124
+
+    static func contentHeight(for tab: Tab) -> CGFloat {
+        tab == .mirror ? mirrorHeight : tab == .claude ? claudeHeight : contentHeight
+    }
 }
 
 /// The drawer's SwiftUI host, also the drop target for files dragged onto the drawer.

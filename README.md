@@ -17,8 +17,10 @@ screen. two original characters (a round blue creature and a fuzzy friend) live 
 
 ### claude sessions
 - lists every claude code session: project folder, state, and the desktop its window is on
-- states: needs your answer (permission prompt or question), your turn (finished), working;
-  sessions that need you are listed first, longest wait at the top
+- no status words: a working session has a faint pulsing dot and a dimmed name; a finished one
+  has the blue creature sitting by its name; one stuck on a permission prompt or question has the
+  creature hopping and a pink row. the small time is how long it has waited
+- sessions that need you are listed first, longest wait at the top
 - click a row to switch to that desktop and raise the window
 - a dot on the tab icon while any session needs you
 - needs the hook `~/.claude/hooks/notch-signal.sh` on the Notification, Stop, UserPromptSubmit,
@@ -27,7 +29,7 @@ screen. two original characters (a round blue creature and a fuzzy friend) live 
 - a session appears after its first prompt and is dropped when its claude process exits
 - the window is matched by the project folder in its title, read over accessibility; a window on
   another desktop may show no desktop until that desktop has been visited once
-- after a permission prompt is approved, the row stays on "needs your answer" until that tool
+- after a permission prompt is approved, the creature keeps hopping until that tool
   finishes (no hook fires on approval)
 
 ### charging

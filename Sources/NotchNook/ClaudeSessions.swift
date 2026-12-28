@@ -221,50 +221,77 @@ struct ClaudeRow: View {
     let jump: (OverviewWindow) -> Void
 
     var body: some View {
+        let needsYou = session.state.needsYou
         Button { if let window = session.window { jump(window) } } label: {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(color.opacity(session.state == .working ? 0.45 : 1))
-                    .frame(width: 6, height: 6)
+            HStack(spacing: 7) {
+                SessionMark(state: session.state)
                 Text(session.folder)
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(session.state == .working ? 0.6 : 0.92))
+                    .foregroundStyle(.white.opacity(needsYou ? 0.94 : 0.5))
                     .lineLimit(1)
-                TimelineView(.periodic(from: .now, by: 20)) { ctx in
-                    Text(status(at: ctx.date))
-                        .font(Storybook.font(11).italic())
-                        .foregroundStyle(color.opacity(session.state == .working ? 0.6 : 1))
-                        .lineLimit(1)
-                }
                 Spacer(minLength: 4)
+                if needsYou {
+                    // How long it has been waiting.
+                    TimelineView(.periodic(from: .now, by: 20)) { ctx in
+                        Text(ClaudeSessions.age(ctx.date.timeIntervalSince(session.since)))
+                            .font(.system(size: 10, design: .rounded))
+                            .foregroundStyle(tint.opacity(0.75))
+                    }
+                }
                 Text(session.desktop ?? "")
                     .font(.system(size: 10.5, design: .rounded))
-                    .foregroundStyle(Ink.paleBlue.opacity(0.6))
+                    .foregroundStyle(Ink.paleBlue.opacity(needsYou ? 0.7 : 0.4))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 18)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(session.state.needsYou ? 0.07 : 0)))
+            .padding(.leading, 4)
+            .padding(.trailing, 8)
+            .frame(height: 20)
+            .background(RoundedRectangle(cornerRadius: 7).fill(tint.opacity(needsYou ? 0.13 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(session.window == nil ? "Haven't found its window yet" : "Go to its window")
+        .help(hint)
     }
 
-    private var color: Color {
-        switch session.state {
-        case .asking: Ink.blush
-        case .done: Ink.lilac
-        case .working: Ink.paleBlue
-        }
-    }
+    private var tint: Color { session.state == .asking ? Ink.blush : Ink.lilac }
 
-    private func status(at now: Date) -> String {
-        let age = ClaudeSessions.age(now.timeIntervalSince(session.since))
-        switch session.state {
-        case .asking: return "needs your answer · \(age)"
-        case .done: return "your turn · \(age)"
-        case .working: return "working"
+    private var hint: String {
+        let what = switch session.state {
+        case .asking: "Waiting for your answer"
+        case .done: "Finished"
+        case .working: "Working"
         }
+        return session.window == nil ? what : what + " · click to go to its window"
+    }
+}
+
+/// What a session is up to, without words: a faint breathing mote while it works; the creature
+/// comes and sits by the name when it has finished, and hops when it's stuck on a question.
+struct SessionMark: View {
+    let state: ClaudeSessions.State
+    static let size = CGSize(width: 20, height: 20)
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / (state == .working ? 12 : 30))) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, size in
+                switch state {
+                case .working:
+                    let glow = 0.3 + 0.2 * sin(t * 1.8)
+                    let r = 2.2 + 0.4 * sin(t * 1.8)
+                    ctx.fill(Path(ellipseIn: CGRect(x: size.width / 2 - r, y: size.height / 2 - r, width: r * 2, height: r * 2)),
+                             with: .color(Ink.paleBlue.opacity(glow)))
+                case .done, .asking:
+                    // Two quick hops, then a rest, while it wants an answer.
+                    let phase = t.truncatingRemainder(dividingBy: 1.6)
+                    let hop = state == .asking && phase < 0.8 ? abs(sin(phase / 0.4 * .pi)) * 3 : 0
+                    ctx.translateBy(x: size.width / 2, y: size.height - 1)
+                    ctx.scaleBy(x: 0.82, y: 0.82)
+                    PetPainter(mood: state == .asking ? .happy : .idle, lift: hop, t: t)
+                        .paint(&ctx, center: .zero)
+                }
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
     }
 }
