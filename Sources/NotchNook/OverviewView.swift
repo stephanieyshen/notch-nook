@@ -131,6 +131,19 @@ struct OverviewView: View {
                             .padding(.horizontal, 10).padding(.vertical, 3)
                             .background(Capsule().fill(Ink.lilac.opacity(0.12)))
                     }
+                    if overview.duplicateTabs.count > 0 {
+                        let n = overview.duplicateTabs.count
+                        Button { overview.closeDuplicates() } label: {
+                            Label("\(n) duplicate \(n == 1 ? "tab" : "tabs") · close", systemImage: "square.on.square")
+                                .font(Storybook.font(13))
+                                .foregroundStyle(Ink.paleBlue)
+                                .padding(.horizontal, 10).padding(.vertical, 3)
+                                .background(Capsule().fill(Ink.paleBlue.opacity(0.12)))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Close tabs that are open more than once, keeping one of each")
+                    }
                     if !unmatchedWaiting.isEmpty {
                         Label("Claude is waiting in \(unmatchedWaiting.joined(separator: ", "))", systemImage: "sparkle")
                             .font(Storybook.font(13))
@@ -378,6 +391,23 @@ struct WindowRow: View {
                                 .lineLimit(1)
                         }
                     }
+                    Spacer(minLength: 4)
+                    if overview.hovered == "w\(window.id)" {
+                        Button { overview.close(window) } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Ink.paleBlue.opacity(0.85))
+                                .frame(width: 20, height: 20)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Close this window")
+                    } else if let idle = overview.idle(window) {
+                        Text(idle)
+                            .font(.system(size: 10, design: .rounded))
+                            .foregroundStyle(Ink.paleBlue.opacity(0.4))
+                            .help("Not used for \(idle)")
+                    }
                 }
             }
             ForEach(open ? tabs : Array(tabs.prefix(Self.shownTabs))) { tab in
@@ -397,6 +427,11 @@ struct WindowRow: View {
         }
     }
 
+    /// This window's tabs that repeat another open tab.
+    private var duplicates: Set<Int> {
+        Set(overview.duplicateTabs.filter { $0.window.id == window.id }.map(\.tab.index))
+    }
+
     private func tabRow(_ tab: BrowserTab) -> some View {
         let key = "t\(window.id).\(tab.index)"
         return row(id: key, action: { overview.focus(window, tab: tab) }) {
@@ -410,6 +445,12 @@ struct WindowRow: View {
                     .lineLimit(1)
                     .layoutPriority(1)
                 Spacer(minLength: 4)
+                if duplicates.contains(tab.index) && overview.hovered != key {
+                    Image(systemName: "square.on.square")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(Ink.paleBlue.opacity(0.55))
+                        .help("Open more than once")
+                }
                 if overview.hovered == key {
                     Button { overview.close(tab, in: window) } label: {
                         Image(systemName: "xmark")

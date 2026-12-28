@@ -506,3 +506,24 @@ import Testing
         #expect(DesktopArrangement.customName("Desktop 1", usual: "Desktop 1") == nil)
     }
 }
+
+@Suite struct TidyTests {
+    @Test func sameTabIgnoresFragmentsAndSlashes() {
+        #expect(Tidy.key(forURL: "https://a.com/docs/#intro") == Tidy.key(forURL: "https://A.com/docs"))
+        #expect(Tidy.key(forURL: "https://a.com/?q=1") != Tidy.key(forURL: "https://a.com/?q=2"))
+    }
+    @Test func findsRepeatsAndKeepsTheFirst() {
+        let tabs = [("https://a.com/", false), ("https://b.com", false), ("https://a.com", false), ("https://a.com/#x", false)]
+        #expect(Tidy.duplicates(tabs) == [2, 3])
+    }
+    @Test func keepsTheActiveCopy() {
+        let tabs = [("https://a.com", false), ("https://a.com", true), ("", false), ("", false)]
+        #expect(Tidy.duplicates(tabs) == [0])
+    }
+    @Test func idleOnlyMentionedWhenLong() {
+        #expect(Tidy.idleLabel(600) == nil)
+        #expect(Tidy.idleLabel(45 * 60) == "45m")
+        #expect(Tidy.idleLabel(3 * 3600 + 100) == "3h")
+        #expect(Tidy.idleLabel(3 * 86400) == "3d")
+    }
+}

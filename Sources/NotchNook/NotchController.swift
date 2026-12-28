@@ -132,6 +132,7 @@ final class NotchController {
     let lyrics = LyricsModel()
     private let overviewPanel = OverviewPanel()
     private var dragPoll: Timer?
+    private var frontWindowTimer: Timer?
     /// The drag pasteboard's count when no button was held; a change means a drag started.
     private var idleDragCount = NSPasteboard(name: .drag).changeCount
     private var subscriptions: Set<AnyCancellable> = []
@@ -212,6 +213,10 @@ final class NotchController {
         overview.onShowChange = { [weak self] shown in self?.overviewShown(shown) }
         Multitouch.start { [weak self] direction in
             if direction == .down { self?.overview.toggle() }
+        }
+        // Which window you're in, noted now and then, so the overview can show the unused ones.
+        frontWindowTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.overview.noteFrontWindow() }
         }
         // Moving to another space or app some other way puts it away too.
         let center = NSWorkspace.shared.notificationCenter

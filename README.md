@@ -73,7 +73,15 @@ screen. two original characters (a round blue creature and a fuzzy friend) live 
 ### desktops overview
 - three-finger swipe down (or the ♪ menu-bar icon) opens a full-screen overview of every desktop,
   its windows and chrome tabs; swipe down again, escape or a background click closes it
-- click a window or tab to jump to it; tabs can be closed
+- click a window or tab to jump to it
+- hover a window or tab for an ✕ that closes it. chrome windows close over applescript; other
+  apps' windows by pressing their close button over accessibility, which can't reach every app's
+  windows on other desktops (and not spotify's at all)
+- chrome tabs open more than once are marked, and a "duplicate tabs · close" pill in the header
+  closes the extras, keeping one of each (the active one if there is one). same page = same url
+  ignoring the #fragment
+- a window not used for 30 minutes or more shows how long (45m, 3h, 2d). tracked by noting the
+  front window every 5 seconds since launch, so after a relaunch the times start from zero
 - typing searches windows and tabs; arrows move, return jumps, escape clears
 - a sparkle marks the window of a claude session that needs you
 - desktops can be renamed (pencil on hover, or right-click); an empty name resets it

@@ -282,6 +282,62 @@ final class Overview: ObservableObject {
         focus(read.spaces.flatMap(\.windows).first { $0.id == window.id } ?? window)
     }
 
+    // MARK: Tidying
+
+    /// When each window was last the front one, noted every few seconds since launch.
+    private var lastUsed: [CGWindowID: Date] = [:]
+    private let watchingSince = Date()
+
+    /// Notes the window you're in right now. Called on a slow timer and when apps change.
+    func noteFrontWindow() {
+        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let window = info.first { ($0[kCGWindowLayer as String] as? Int) == 0 && ($0[kCGWindowOwnerPID as String] as? Int32) == front }
+        if let id = window?[kCGWindowNumber as String] as? Int { lastUsed[CGWindowID(id)] = Date() }
+    }
+
+    /// How long a window has gone unused ("3h"), if long enough to mention. For a window not
+    /// used since Notch Nook started, that's the time since then.
+    func idle(_ window: OverviewWindow) -> String? {
+        Tidy.idleLabel(Date().timeIntervalSince(lastUsed[window.id] ?? watchingSince))
+    }
+
+    /// Tabs that repeat another open tab, as row keys ("t<window>.<tab>").
+    var duplicateTabs: [(window: OverviewWindow, tab: BrowserTab)] {
+        let all = spaces.flatMap(\.windows).flatMap { w in (tabs[w.id] ?? []).map { (window: w, tab: $0) } }
+        return Tidy.duplicates(all.map { ($0.tab.url, $0.tab.isActive) }).map { all[$0] }
+    }
+
+    func closeDuplicates() {
+        // Highest tab numbers first, so closing one doesn't renumber the rest.
+        let doomed = duplicateTabs.compactMap { d in chromeIDs[d.window.id].map { (window: $0, tab: d.tab.index) } }
+            .sorted { ($0.window, $0.tab) > ($1.window, $1.tab) }
+        guard !doomed.isEmpty else { return }
+        trace("overview: closing %d duplicate tabs", doomed.count)
+        SpotifyScript.queue.async {
+            for d in doomed { ChromeScript.close(tab: d.tab, window: d.window) }
+            let windows = ChromeScript.windows()
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.apply(windows) } }
+        }
+    }
+
+    /// Closes a window: Chrome's by AppleScript, any other by pressing its close button over
+    /// Accessibility (which can't reach every app's windows on other desktops).
+    func close(_ window: OverviewWindow) {
+        let chromeID = chromeIDs[window.id]
+        WindowFocus.queue.async {
+            var closed = true
+            if let chromeID {
+                SpotifyScript.queue.sync { ChromeScript.close(window: chromeID) }
+            } else {
+                closed = WindowFocus.close(window: window.id, pid: window.pid)
+            }
+            trace("overview: close %@ window: %@", window.app, closed ? "ok" : "couldn't reach it")
+            usleep(400_000)   // let it go before looking again
+            DispatchQueue.main.async { MainActor.assumeIsolated { if self.isShown { self.refresh() } } }
+        }
+    }
+
     func close(_ tab: BrowserTab, in window: OverviewWindow) {
         guard let chromeID = chromeIDs[window.id] else { return }
         // Drop it right away; Chrome's numbering shifts, so re-read afterwards.
@@ -400,6 +456,15 @@ enum WindowFocus {
         return true
     }
 
+    /// Presses a window's close button. False if the window or its button couldn't be found.
+    static func close(window id: CGWindowID, pid: pid_t) -> Bool {
+        var button: CFTypeRef?
+        guard let w = element(window: id, pid: pid),
+              AXUIElementCopyAttributeValue(w, kAXCloseButtonAttribute as CFString, &button) == .success,
+              let button, CFGetTypeID(button) == AXUIElementGetTypeID() else { return false }
+        return AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success
+    }
+
     private static func element(window id: CGWindowID, pid: pid_t) -> AXUIElement? {
         let app = AXUIElementCreateApplication(pid)
         var value: CFTypeRef?
@@ -468,6 +533,10 @@ enum ChromeScript {
 
     static func close(tab: Int, window: Int) {
         run("tell application id \"\(bundleID)\" to close tab \(tab) of (window id \(window))")
+    }
+
+    static func close(window: Int) {
+        run("tell application id \"\(bundleID)\" to close (window id \(window))")
     }
 
     private static func run(_ source: String) {
